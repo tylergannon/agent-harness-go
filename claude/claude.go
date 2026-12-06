@@ -1,4 +1,4 @@
-// Package claude is Gimbal's HarnessAdapter for Claude Code, through the
+// Package claude is a native session adapter for Claude Code, through the
 // Claude Agent SDK. Each turn launches Claude Code against the session id;
 // the conversation is Claude Code's to keep.
 package claude
@@ -61,6 +61,9 @@ func TextOnly() Option {
 }
 
 type session struct {
+	closed  bool
+	cancel  context.CancelFunc
+	done    chan struct{}
 	model   string
 	effort  string
 	workdir string
@@ -76,7 +79,7 @@ type activeTurn struct {
 	emit   *projector
 }
 
-// New returns Gimbal's Claude Code harness. It launches Claude Code when a
+// New returns a Claude Code harness. It launches Claude Code when a
 // session first needs it. Its sessions start on the CLI's own tools and the
 // repository's configuration, not the user's, unless a workflow asks for the
 // user's with WithUserConfiguration.
@@ -152,8 +155,16 @@ func (a *adapter) RunTurn(ctx context.Context, sessionID, prompt string, schema 
 		return harness.TurnResult{}, err
 	}
 	s.mu.Lock()
+	if s.closed || s.done != nil {
+		s.mu.Unlock()
+		return harness.TurnResult{}, errors.New("claude: session is closed or running a turn")
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	s.done, s.cancel = done, cancel
 	fresh, parent := s.fresh, s.parent
 	s.mu.Unlock()
+	defer func() { cancel(); s.mu.Lock(); s.done, s.cancel = nil, nil; close(done); s.mu.Unlock() }()
 
 	nativeErrors := make(chan error, 1)
 	project := newProjector(sessionID, s.model, onEvent)
@@ -271,6 +282,26 @@ func (a *adapter) Steer(ctx context.Context, sessionID, message string) (bool, e
 // the time Close runs: RunTurn's process is scoped to one turn, not the
 // session. Idempotent: an unknown id returns nil.
 func (a *adapter) Close(ctx context.Context, sessionID string) error {
+	a.mu.Lock()
+	s := a.sessions[sessionID]
+	a.mu.Unlock()
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	s.closed = true
+	done := s.done
+	if s.cancel != nil {
+		s.cancel()
+	}
+	s.mu.Unlock()
+	if done != nil {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	a.mu.Lock()
 	delete(a.sessions, sessionID)
 	a.mu.Unlock()

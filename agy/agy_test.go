@@ -433,3 +433,25 @@ func TestCloseWaitsForActiveProcess(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 }
+
+func TestNativePermissionsAreIndependent(t *testing.T) {
+	for _, policy := range []Permissions{{}, {Sandbox: true, Mode: "plan"}, {SkipToolApproval: true}, {Sandbox: true, SkipToolApproval: true}} {
+		a, record := testAdapter(t)
+		a.config.permissions = policy
+		ctx := t.Context()
+		id, err := a.CreateSession(ctx, "gemini-test-low", "", t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.RunTurn(ctx, id, "TEXT", nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.Close(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		args := readInvocations(t, record)[0]
+		if slices.Contains(args, "--sandbox") != policy.Sandbox || slices.Contains(args, "--dangerously-skip-permissions") != policy.SkipToolApproval || flagValue(args, "--mode") != policy.Mode {
+			t.Fatalf("policy %+v: argv %v", policy, args)
+		}
+	}
+}

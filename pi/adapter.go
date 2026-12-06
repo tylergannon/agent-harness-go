@@ -1,7 +1,9 @@
-// Package pi implements Gimbal's HarnessAdapter over the native, in-process
+// Package pi implements agent sessions over the native, in-process
 // Pi session port. A session owns its own Pi agent, history and storage; no
 // subprocess is started.
 package pi
+
+//go:generate go run ./internal/modelcatalog
 
 import (
 	"context"

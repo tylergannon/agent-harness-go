@@ -22,6 +22,7 @@ import (
 // This isolated daemon speaks the real WebSocket JSON-RPC transport. A tool
 // effect is written before the socket fails; native history survives redial.
 type recoveryDaemon struct {
+	policies                                                        map[string][]map[string]any
 	mu                                                              sync.Mutex
 	threads                                                         map[string]*fakeThread
 	sockets                                                         []*websocket.Conn
@@ -46,7 +47,7 @@ type fakeThread struct {
 
 func newRecoveryDaemon(t *testing.T, mode string) (*adapter, *recoveryDaemon) {
 	t.Helper()
-	d := &recoveryDaemon{threads: make(map[string]*fakeThread), mode: mode, effectFile: filepath.Join(t.TempDir(), "effects"), calls: make(map[string]int)}
+	d := &recoveryDaemon{policies: map[string][]map[string]any{}, threads: make(map[string]*fakeThread), mode: mode, effectFile: filepath.Join(t.TempDir(), "effects"), calls: make(map[string]int)}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ws, err := websocket.Accept(w, r, nil)
 		if err != nil {
@@ -75,6 +76,9 @@ func newRecoveryDaemon(t *testing.T, mode string) (*adapter, *recoveryDaemon) {
 			disconnect, finish := false, false
 			d.mu.Lock()
 			d.calls[message.Method]++
+			if _, ok := p["approvalPolicy"]; ok {
+				d.policies[message.Method] = append(d.policies[message.Method], p)
+			}
 			if d.rejectMethods[message.Method] {
 				d.mu.Unlock()
 				_ = fakeSend(ws, map[string]any{"id": message.ID, "error": map[string]any{"code": -32600, "message": "injected native release failure"}})
@@ -89,7 +93,7 @@ func newRecoveryDaemon(t *testing.T, mode string) (*adapter, *recoveryDaemon) {
 			}
 			switch message.Method {
 			case "initialize":
-			case "thread/start":
+			case "thread/start", "thread/fork":
 				id = fmt.Sprintf("thread-%d", len(d.threads)+1)
 				model, _ := p["model"].(string)
 				d.threads[id] = &fakeThread{model: model, status: "idle"}
@@ -677,4 +681,109 @@ func acknowledged(ad *adapter, id string) bool {
 	active.mu.Lock()
 	defer active.mu.Unlock()
 	return active.turnID != ""
+}
+
+func TestRecoveryPreservesEffectsAcrossNativeOutcomes(t *testing.T) {
+	for _, mode := range []string{"survive", "status-lag", "completed", "ack", "restart", "restart-stale", "outage"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			ad, d := newRecoveryDaemon(t, mode)
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			dir := t.TempDir()
+			result := make(chan error, 1)
+			go func() {
+				for _, prompt := range []string{"first", "second", "third"} {
+					id, err := ad.CreateSession(ctx, "coding", "", dir)
+					if err == nil {
+						_, err = ad.RunTurn(ctx, id, prompt, nil, nil)
+						err = errors.Join(err, ad.Close(ctx, id))
+					}
+					if err != nil {
+						result <- err
+						return
+					}
+				}
+				result <- nil
+			}()
+			if strings.HasPrefix(mode, "restart") || mode == "outage" {
+				id := waitPaused(t, ctx, ad)
+				d.mu.Lock()
+				d.outage = false
+				if mode == "outage" {
+					thread := d.threads[id]
+					thread.turns[len(thread.turns)-1].Status = "completed"
+					thread.turns[len(thread.turns)-1].Items = append(thread.turns[len(thread.turns)-1].Items, json.RawMessage(`{"type":"agentMessage","text":"implemented","phase":"final_answer"}`))
+					thread.status = "idle"
+				}
+				d.mu.Unlock()
+				landed, err := ad.Steer(ctx, id, "resume")
+				if err != nil || !landed {
+					t.Fatalf("resume=%v,%v", landed, err)
+				}
+			}
+			if err := <-result; err != nil {
+				t.Fatal(err)
+			}
+			d.mu.Lock()
+			coding, effects, fullReads := d.coding, d.effects, d.fullReads
+			d.mu.Unlock()
+			if mode == "status-lag" && fullReads < 2 {
+				t.Fatalf("lagging state was not re-read: %d", fullReads)
+			}
+			wantCoding := 3
+			if strings.HasPrefix(mode, "restart") {
+				wantCoding = 4
+			}
+			if coding != wantCoding || effects != 3 {
+				t.Fatalf("coding=%d effects=%d", coding, effects)
+			}
+			bytes, err := os.ReadFile(d.effectFile)
+			if err != nil || string(bytes) != "1\n2\n3\n" {
+				t.Fatalf("effects=%q,%v", bytes, err)
+			}
+		})
+	}
+}
+
+func TestSandboxReachesNativeStartForkResumeAndTurn(t *testing.T) {
+	a, d := newRecoveryDaemon(t, "survive")
+	a.sandbox = ReadOnly
+	ctx := t.Context()
+	parent, err := a.CreateSession(ctx, "plain", "", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close(ctx, parent)
+	child, err := a.Fork(ctx, parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close(ctx, child)
+	old := a.current()
+	_ = old.ws.CloseNow()
+	<-old.readerDone
+	if _, err = a.RunTurn(ctx, child, "hello", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, method := range []string{"thread/start", "thread/fork", "thread/resume", "turn/start"} {
+		calls := d.policies[method]
+		if len(calls) == 0 {
+			t.Fatalf("missing %s policy", method)
+		}
+		for _, params := range calls {
+			if params["approvalPolicy"] != "never" {
+				t.Fatalf("%s approvals: %v", method, params)
+			}
+			if method == "turn/start" {
+				if policy, ok := params["sandboxPolicy"].(map[string]any); !ok || policy["type"] != "readOnly" {
+					t.Fatalf("turn sandbox: %v", params)
+				}
+			} else if params["sandbox"] != "read-only" {
+				t.Fatalf("%s sandbox: %v", method, params)
+			}
+		}
+	}
 }

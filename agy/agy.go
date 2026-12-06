@@ -1,4 +1,4 @@
-// Package agy is Gimbal's HarnessAdapter for Google Antigravity through the
+// Package agy is a native session adapter for Google Antigravity through the
 // agy print-mode CLI.
 package agy
 
@@ -32,6 +32,8 @@ var errInterrupted = errors.New("agy: turn was interrupted")
 // Permissions selects native Antigravity restrictions. Sandbox and tool approval
 // are independent. The zero value keeps the installed CLI's configured policies.
 type Permissions struct {
+	// Mode is the native agent mode, such as "plan", "auto" or "accept-edits".
+	Mode             string
 	Sandbox          bool
 	SkipToolApproval bool
 }
@@ -85,7 +87,7 @@ type nativeResult struct {
 	structured     any
 }
 
-// New returns Gimbal's Antigravity harness. It launches agy from PATH when a
+// New returns an Antigravity harness. It launches agy from PATH when a
 // session first needs it.
 func New(permissions Permissions) harness.Adapter {
 	return newAdapter(config{binary: "agy", permissions: permissions})
@@ -97,7 +99,7 @@ func newAdapter(cfg config) *adapter {
 
 // CreateSession reserves an adapter session. The first visible user turn
 // starts the native Antigravity conversation, so no hidden model call escapes
-// Gimbal's event and accounting record.
+// the caller's event stream.
 func (a *adapter) CreateSession(ctx context.Context, model, effort, workdir string) (string, error) {
 	if strings.TrimSpace(model) == "" {
 		return "", errors.New("agy: model is blank")
@@ -281,6 +283,9 @@ func (s *session) takeSteer() string {
 func (a *adapter) runOnce(ctx context.Context, s *session, request runRequest) (nativeResult, *activeTurn, error) {
 	args := append([]string(nil), a.config.baseArgs...)
 	args = append(args, "-p", request.prompt, "--output-format", "stream-json", "--add-dir", request.workdir)
+	if mode := a.config.permissions.Mode; mode != "" {
+		args = append(args, "--mode", mode)
+	}
 	if a.config.permissions.Sandbox {
 		args = append(args, "--sandbox")
 	}

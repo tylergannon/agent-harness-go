@@ -10,6 +10,8 @@ import (
 )
 
 type savedSession struct {
+	TextOnly                           bool
+	UserConfiguration                  bool
 	Mode                               *claudeagent.PermissionMode `json:",omitempty"`
 	ID, Model, Effort, Workdir, Parent string
 	Fresh                              bool
@@ -23,7 +25,7 @@ func (a *adapter) SaveSession(_ context.Context, id, path string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return checkpoint.Write(path, savedSession{&a.permissionMode, id, s.model, s.effort, s.workdir, s.parent, s.fresh})
+	return checkpoint.Write(path, savedSession{ID: id, Model: s.model, Effort: s.effort, Workdir: s.workdir, Parent: s.parent, Fresh: s.fresh, Mode: &a.permissionMode, TextOnly: a.textOnly, UserConfiguration: a.userConfiguration})
 }
 
 // LoadSession rebuilds adapter routing without starting or replaying a turn.
@@ -32,7 +34,7 @@ func (a *adapter) LoadSession(_ context.Context, path string, closing bool) (str
 	if err := checkpoint.Read(path, &saved); err != nil {
 		return "", err
 	}
-	if !closing && saved.Mode != nil && (*saved.Mode != a.permissionMode) {
+	if !closing && saved.Mode != nil && (*saved.Mode != a.permissionMode || saved.TextOnly != a.textOnly || saved.UserConfiguration != a.userConfiguration) {
 		return "", errors.New("claude: session permissions differ from saved checkpoint")
 	}
 	a.mu.Lock()

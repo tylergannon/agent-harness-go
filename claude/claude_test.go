@@ -260,3 +260,28 @@ func TestStopDuringCLIInitializationReturnsWithoutLeavingTheProcess(t *testing.T
 	}
 	running = false
 }
+
+func TestLoadCannotWidenTextOnlySession(t *testing.T) {
+	ctx := t.Context()
+	a := New(claudeagent.PermissionModeDefault, TextOnly()).(*adapter)
+	id, err := a.CreateSession(ctx, "test", "", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "native.json")
+	if err := a.SaveSession(ctx, id, path); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.DetachSession(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(claudeagent.PermissionModeDefault).(*adapter).LoadSession(ctx, path, false); err == nil {
+		t.Fatal("text-only checkpoint resumed with tools")
+	}
+	if _, err := a.LoadSession(ctx, path, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Close(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+}

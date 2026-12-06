@@ -229,7 +229,7 @@ func (a *adapter) recoverTurn(ctx context.Context, s *session, id, prompt string
 		active.mu.Lock()
 		active.paused = true
 		active.mu.Unlock()
-		explanation := fmt.Errorf("%w; recovery paused after at most %d attempts: %v. The same run and task are retained. Send resume to this session with gimbal steer RUN_ID --session SESSION_ID resume to retry reconciliation, or cancel the run", original, reconnectAttempts, cause)
+		explanation := fmt.Errorf("%w; recovery paused after at most %d attempts: %v. The native turn is retained. Call Steer with the message resume to retry reconciliation, or cancel the turn context", original, reconnectAttempts, cause)
 		if err := active.notice("paused", reconnectAttempts, explanation); err != nil {
 			return "", err
 		}

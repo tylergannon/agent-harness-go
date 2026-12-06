@@ -1,4 +1,4 @@
-// Package codex is Gimbal's HarnessAdapter for Codex, through `codex
+// Package codex is a native session adapter for Codex, through `codex
 // app-server`. The adapter attaches to the machine's one shared app-server
 // daemon, starting it on first use if none is running. It never launches a
 // private app-server process, and it never stops or restarts the daemon,
@@ -18,8 +18,8 @@
 // daemon), it raises its own soft RLIMIT_NOFILE to the hard limit first, so
 // the daemon inherits room for a wide Group instead of the 256 a default
 // macOS shell hands new processes; see raiseFileDescriptorLimit. That lever
-// only reaches a daemon Gimbal starts. A daemon Codex Desktop's SSH
-// bootstrap starts inherits the login shell's limit instead, and Gimbal has
+// only reaches a daemon this adapter starts. A daemon Codex Desktop's SSH
+// bootstrap starts inherits the login shell's limit instead, and the adapter has
 // no hook into that path: the operator's fix is a `ulimit -n 65536` in
 // `~/.zshenv`, which takes effect the next time that daemon starts.
 package codex
@@ -88,7 +88,7 @@ type activeTurn struct {
 	emit     *projector
 }
 
-// New returns Gimbal's Codex harness. It attaches to the machine's shared
+// New returns a Codex harness. It attaches to the machine's shared
 // `codex app-server` daemon on first use, starting it (idempotently) if it
 // is not already running.
 func New(sandbox Sandbox) harness.Adapter {
