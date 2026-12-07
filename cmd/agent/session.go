@@ -36,6 +36,7 @@ type runRecord struct {
 	Finished        *time.Time          `json:",omitempty"`
 	Result          *harness.TurnResult `json:",omitempty"`
 	Error           string              `json:",omitempty"`
+	Uncertain       bool                `json:",omitempty"`
 	DetachError     string              `json:",omitempty"`
 }
 
@@ -139,11 +140,11 @@ func operate(ctx context.Context, o options, prompt string, out, diag io.Writer)
 	}
 	native := filepath.Join(dir, "native.json")
 	if o.closeID != "" {
-		if err = s.close(ctx, a, meta, native); err != nil {
+		if err = s.close(ctx, a, o.root, meta, native); err != nil {
 			return err
 		}
 		if s.ReleaseUnconfirmed {
-			fmt.Fprintln(diag, "Native release unconfirmed: the checkpoint is missing.")
+			fmt.Fprintln(diag, "Native release unconfirmed: the prior process did not record a complete native lifecycle.")
 		}
 		_, err = fmt.Fprintf(diag, "Closed session %s\n", id)
 		return err
@@ -152,7 +153,7 @@ func operate(ctx context.Context, o options, prompt string, out, diag io.Writer)
 		return fmt.Errorf("session %s is closed or closing", id)
 	}
 	if s.PendingRun != "" {
-		return fmt.Errorf("session has no confirmed continuation after run %s; inspect its records before closing the session", s.PendingRun)
+		return fmt.Errorf("session has no confirmed continuation after run %s; close this session and start a new one", s.PendingRun)
 	}
 	if !fresh {
 		if (o.set["provider"] && o.provider != s.Provider) || (o.set["model"] && o.model != s.Model) || (o.set["effort"] && o.effort != s.Effort) {
@@ -183,6 +184,9 @@ func operate(ctx context.Context, o options, prompt string, out, diag io.Writer)
 		defer func() { fmt.Fprintln(diag, continuationCommand(o, id)) }()
 	}
 	if err != nil {
+		if s.PendingRun != "" {
+			return fmt.Errorf("%w; no confirmed continuation after %s; use --close %s and start a new session", err, s.PendingRun, s.ID)
+		}
 		return err
 	}
 	answer := string(result.Output)
@@ -249,6 +253,8 @@ func runTurn(ctx context.Context, a retainedAdapter, s *session, fresh bool, roo
 	}
 	if turnErr != nil {
 		record.Error = turnErr.Error()
+		var uncertain *harness.DeliveryUncertain
+		record.Uncertain = errors.As(turnErr, &uncertain)
 	}
 	if err = checkpoint.Write(runPath, record); err != nil {
 		return result, errors.Join(turnErr, err)
@@ -262,7 +268,7 @@ func runTurn(ctx context.Context, a retainedAdapter, s *session, fresh bool, roo
 	return result, turnErr
 }
 
-func (s *session) close(ctx context.Context, a retainedAdapter, meta, native string) error {
+func (s *session) close(ctx context.Context, a retainedAdapter, root, meta, native string) error {
 	if s.Closed {
 		return nil
 	}
@@ -285,6 +291,13 @@ func (s *session) close(ctx context.Context, a retainedAdapter, meta, native str
 		if err = a.Close(ctx, nid); err != nil {
 			return err
 		}
+	}
+	// If the turn owner itself was forcibly killed, a checkpoint alone does
+	// not establish that its native work stopped.
+	if s.PendingRun != "" {
+		var last runRecord
+		err := checkpoint.Read(filepath.Join(root, "runs", s.PendingRun, "run.json"), &last)
+		s.ReleaseUnconfirmed = s.ReleaseUnconfirmed || err != nil || last.Finished == nil || last.Uncertain
 	}
 	s.Closed, s.Closing = true, false
 	return checkpoint.Write(meta, s)

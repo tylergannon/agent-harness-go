@@ -68,10 +68,12 @@ agent run-prompt --state-dir "$HOME/agent-state" --close SESSION_ID
 
 The final text or validated JSON goes to stdout. Stderr includes the session
 ID, the paths for inspecting the session and run, and a continuation command
-you can paste into another shell. Replace its final prompt with your next turn.
+you can paste into another POSIX shell or Windows PowerShell. Replace its final prompt with your next turn.
 Each invocation restores the native conversation, workspace, exact model,
 effort and permissions. Set `--timeout` to bound the operation (default 20
-minutes). Interrupting the process requests cancellation of the native turn.
+minutes). Interrupting the process requests cancellation of the native turn. The turn
+owner holds the session lock through cleanup and also cancels work if the
+foreground CLI disappears.
 
 State directory precedence is **`--state-dir`, then `AGENT_STATE_DIR`, then
 `~/.agent`**. A custom root is expanded to an absolute path in the printed
@@ -81,7 +83,7 @@ continuation command. The CLI keeps checkpoints and settings under
 providers can also keep their own history. Closing releases the native session
 and retains the CLI records, including the native Pi history under its session directory. Concurrent turns and closes on a busy session
 are rejected. After an abrupt exit during a turn, inspect its records before
-closing it. If the process stopped before recording a native handle, close
+closing it. If the turn owner died before recording its outcome or native handle, close
 seals the CLI session and reports that native release is unconfirmed. Go callers continue to supply their own checkpoint paths.
 
 | Provider | Initial selection and permissions |
