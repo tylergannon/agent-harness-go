@@ -787,3 +787,34 @@ func TestSandboxReachesNativeStartForkResumeAndTurn(t *testing.T) {
 		}
 	}
 }
+
+func TestRetainedCloseRejectsAnActiveDaemonTurn(t *testing.T) {
+	a, d := newRecoveryDaemon(t, "default")
+	ctx := t.Context()
+	id, err := a.CreateSession(ctx, "fixture", "", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "native.json")
+	if err = a.SaveSession(ctx, id, path); err != nil {
+		t.Fatal(err)
+	}
+	if err = a.DetachSession(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{"active", "idle"} {
+		d.mu.Lock()
+		d.threads[id].status = status
+		d.mu.Unlock()
+		if _, err = a.LoadSession(ctx, path, true); err != nil {
+			t.Fatal(err)
+		}
+		err = a.Close(ctx, id)
+		if status == "active" && (err == nil || !strings.Contains(err.Error(), "active operation")) {
+			t.Fatalf("active archive: %v", err)
+		}
+		if status == "idle" && err != nil {
+			t.Fatalf("idle archive: %v", err)
+		}
+	}
+}

@@ -29,10 +29,8 @@ type threadSnapshot struct {
 	Turns []nativeTurn `json:"turns"`
 }
 
-func readThread(ctx context.Context, conn *connection, id, itemsView string) (threadSnapshot, error) {
-	callCtx, cancel := context.WithTimeout(ctx, requestTimeout)
-	defer cancel()
-	raw, err := conn.call(callCtx, "thread/read", map[string]any{"threadId": id, "includeTurns": false})
+func readThreadStatus(ctx context.Context, conn *connection, id string) (threadSnapshot, error) {
+	raw, err := conn.call(ctx, "thread/read", map[string]any{"threadId": id, "includeTurns": false})
 	if err != nil {
 		return threadSnapshot{}, err
 	}
@@ -45,6 +43,16 @@ func readThread(ctx context.Context, conn *connection, id, itemsView string) (th
 	if response.Thread.ID != id {
 		return threadSnapshot{}, fmt.Errorf("codex: recovery read returned thread %q, want %q", response.Thread.ID, id)
 	}
+	return response.Thread, nil
+}
+
+func readThread(ctx context.Context, conn *connection, id, itemsView string) (threadSnapshot, error) {
+	callCtx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	snapshot, err := readThreadStatus(callCtx, conn, id)
+	if err != nil {
+		return threadSnapshot{}, err
+	}
 	// Page native turns explicitly. The live paginated daemon does not
 	// implement full-history thread/read, and a new thread has no page yet.
 	cursor := ""
@@ -56,7 +64,7 @@ func readThread(ctx context.Context, conn *connection, id, itemsView string) (th
 		raw, err := conn.call(callCtx, "thread/turns/list", params)
 		if err != nil {
 			if rpc, ok := errors.AsType[*rpcError](err); ok && rpc.Code == -32600 && strings.Contains(rpc.Message, "not materialized yet") {
-				return response.Thread, nil
+				return snapshot, nil
 			}
 			return threadSnapshot{}, err
 		}
@@ -67,7 +75,7 @@ func readThread(ctx context.Context, conn *connection, id, itemsView string) (th
 		if err := json.Unmarshal(raw, &page); err != nil {
 			return threadSnapshot{}, err
 		}
-		response.Thread.Turns = append(response.Thread.Turns, page.Data...)
+		snapshot.Turns = append(snapshot.Turns, page.Data...)
 		if page.NextCursor == "" {
 			break
 		}
@@ -76,7 +84,7 @@ func readThread(ctx context.Context, conn *connection, id, itemsView string) (th
 		}
 		cursor = page.NextCursor
 	}
-	return response.Thread, nil
+	return snapshot, nil
 }
 
 // recoverTurn maintains the original blocking call. It never interprets a lost

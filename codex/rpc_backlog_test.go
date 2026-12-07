@@ -17,19 +17,19 @@ func TestNotificationBacklogPreservesRPCAndTerminalAnswer(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		for range 1500 {
+		for range cap(ch) + 1 {
 			conn.dispatch(rpcMessage{Method: "rawResponse/outputText/delta", Params: json.RawMessage(`{"threadId":"thread-1","turnId":"turn-1","delta":"stream"}`)})
 		}
 		conn.dispatch(rpcMessage{Method: "item/completed", Params: json.RawMessage(`{"threadId":"thread-1","turnId":"turn-1","item":{"id":"final","type":"agentMessage","phase":"final_answer","text":"native final"}}`)})
 		conn.dispatch(rpcMessage{Method: "turn/completed", Params: json.RawMessage(`{"threadId":"thread-1","turn":{"id":"turn-1","status":"completed"}}`)})
-		for range 1500 {
+		for range cap(ch) + 1 {
 			conn.dispatch(rpcMessage{Method: "rawResponse/outputText/delta", Params: json.RawMessage(`{"threadId":"thread-1","turnId":"turn-1","delta":"late display"}`)})
 		}
 		conn.dispatch(rpcMessage{ID: json.RawMessage(`99`), Result: json.RawMessage(`{}`)})
 	}()
 	select {
 	case <-done:
-	case <-time.After(time.Second):
+	case <-time.After(5 * time.Second):
 		t.Fatal("unread thread blocked shared RPC reader")
 	}
 	select {

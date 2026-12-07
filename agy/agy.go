@@ -570,7 +570,7 @@ var _ harness.Adapter = (*adapter)(nil)
 // reasoning effort, as gemini-3.8-flash-high does, so no --effort flag goes
 // with it.
 func modelIncludesEffort(model string) bool {
-	for _, suffix := range []string{"-low", "-medium", "-high"} {
+	for _, suffix := range []string{"-low", "-medium", "-high", "-xhigh", "-max"} {
 		if strings.HasSuffix(model, suffix) {
 			return true
 		}

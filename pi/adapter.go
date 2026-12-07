@@ -33,6 +33,9 @@ const providerName = string(config.ProviderDiffusion)
 // Config configures a native Pi adapter. The zero value uses the Diffusion
 // Router endpoint and the DIFFUSION_API_KEY environment variable.
 type Config struct {
+	// SessionDir is an existing caller-owned parent for retained native history.
+	// When empty, Close removes the temporary session directory.
+	SessionDir string
 	// Tools restricts the native tool set. Nil selects Pi defaults; an empty slice disables tools.
 	Tools    []string
 	Endpoint string
@@ -65,6 +68,7 @@ func newAdapter(cfg Config) *Adapter {
 type sessionState struct {
 	id, nativeID, model, workdir string
 	root                         string
+	retainHistory                bool
 	session                      *session.Session
 
 	mu      sync.Mutex
@@ -87,7 +91,7 @@ func (a *Adapter) CreateSession(ctx context.Context, modelName, effort, workdir 
 	if key == "" {
 		return "", errors.New("pi: DIFFUSION_API_KEY is required")
 	}
-	root, err := os.MkdirTemp("", "gimbal-pi-")
+	root, err := os.MkdirTemp(a.config.SessionDir, "gimbal-pi-")
 	if err != nil {
 		return "", fmt.Errorf("pi: create session directory: %w", err)
 	}
@@ -118,7 +122,7 @@ func (a *Adapter) CreateSession(ctx context.Context, modelName, effort, workdir 
 	}
 	s := &sessionState{
 		id: sessionID, nativeID: native.SessionID(), model: modelName,
-		workdir: workdir, root: root, session: native,
+		workdir: workdir, root: root, retainHistory: a.config.SessionDir != "", session: native,
 	}
 	a.mu.Lock()
 	a.sessions[sessionID] = s
@@ -438,7 +442,7 @@ func (a *Adapter) Close(ctx context.Context, sessionID string) error {
 	if native != nil {
 		native.Dispose()
 	}
-	if s.root != "" {
+	if s.root != "" && !s.retainHistory {
 		if err := os.RemoveAll(s.root); err != nil && ctx.Err() == nil {
 			return fmt.Errorf("pi: remove owned session directory: %w", err)
 		}

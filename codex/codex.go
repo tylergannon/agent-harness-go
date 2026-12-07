@@ -68,9 +68,11 @@ type adapter struct {
 }
 
 type session struct {
-	model   string
-	effort  string
-	workdir string
+	// A restored close must confirm archival of the durable native thread.
+	confirmArchive bool
+	model          string
+	effort         string
+	workdir        string
 
 	mu         sync.Mutex
 	active     *activeTurn
@@ -554,12 +556,21 @@ func (a *adapter) releaseSession(ctx context.Context, sessionID, method string) 
 		}
 	}()
 	conn, err := a.connection(ctx, false)
-	if err != nil && !errors.Is(err, errDaemonNotRunning) {
+	if err != nil && (!errors.Is(err, errDaemonNotRunning) || (method == "thread/archive" && s.confirmArchive)) {
 		return fmt.Errorf("codex: %s %s unconfirmed; local scope released: %w", method, sessionID, err)
 	}
 	if conn != nil {
 		callCtx, cancel := context.WithTimeout(ctx, requestTimeout)
 		defer cancel()
+		if method == "thread/archive" && s.confirmArchive {
+			status, e := readThreadStatus(callCtx, conn, sessionID)
+			if e != nil && !strings.Contains(e.Error(), "no rollout found") {
+				return e
+			}
+			if status.Status.Type == "active" {
+				return fmt.Errorf("codex: native thread %s has an active operation; wait for it to finish", sessionID)
+			}
+		}
 		_, err = conn.call(callCtx, method, map[string]any{"threadId": sessionID})
 		if err != nil && !strings.Contains(err.Error(), "no rollout found") {
 			return fmt.Errorf("codex: %s %s unconfirmed; local scope released: %w", method, sessionID, err)
