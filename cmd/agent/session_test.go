@@ -52,7 +52,7 @@ printf '%s\n' '{"event":"result","result":{"conversation_id":"native-42","status
 	t.Setenv("READY_FILE", ready)
 	call := func(ctx context.Context, args ...string) (string, string, error) {
 		var out, diag bytes.Buffer
-		err := command(ctx, append([]string{"run-prompt"}, args...), &out, &diag)
+		err := command(ctx, args, &out, &diag)
 		return out.String(), diag.String(), err
 	}
 	ctx := t.Context()
@@ -140,12 +140,12 @@ func TestStateRootAndInvalidFlags(t *testing.T) {
 	t.Setenv("AGENT_STATE_DIR", "")
 	id := newID("session_")
 	var diag, out bytes.Buffer
-	err := command(t.Context(), []string{"run-prompt", "--close", id}, &out, &diag)
+	err := command(t.Context(), []string{"--close", id}, &out, &diag)
 	if err == nil || !strings.Contains(err.Error(), filepath.Join(home, ".agent", "sessions", id)) {
 		t.Fatalf("default root: %v", err)
 	}
 	for _, args := range [][]string{{"--resume", "../escape", "x"}, {"--close", id, "oops"}, {"--resume", "", "x"}, {"--provider", "pi", "--model", "x", "--effort", "low", "x"}, {"--provider", "codex", "--model", "x", "--pi-tools", "none", "x"}, {"--provider", "codex", "--model", "x", "--output-schema", "[]", "x"}, {"--provider", "agy", "--model", "gemini-4-neon-xhigh", "--effort", "low", "x"}} {
-		if err := command(t.Context(), append([]string{"run-prompt"}, args...), &out, &diag); err == nil {
+		if err := command(t.Context(), args, &out, &diag); err == nil {
 			t.Fatalf("accepted %v", args)
 		}
 	}
@@ -199,7 +199,7 @@ func TestCloseWithLostCheckpointReportsUnconfirmedRelease(t *testing.T) {
 	}
 	for range 2 {
 		var out, diag bytes.Buffer
-		err := command(t.Context(), []string{"run-prompt", "--state-dir", root, "--close", id}, &out, &diag)
+		err := command(t.Context(), []string{"--state-dir", root, "--close", id}, &out, &diag)
 		if err != nil || out.Len() != 0 || !strings.Contains(diag.String(), "release unconfirmed") {
 			t.Fatal(err, diag.String())
 		}

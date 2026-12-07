@@ -231,7 +231,7 @@ func continuationCommand(o options, id string) string {
 	if o.customRoot {
 		rootFlag = " --state-dir " + quoteArg(o.root)
 	}
-	return fmt.Sprintf("To continue this session, run: %s run-prompt%s --resume %s \"Your next prompt\"", name, rootFlag, id)
+	return fmt.Sprintf("To continue this session, run: %s%s --resume %s \"Your next prompt\"", name, rootFlag, id)
 }
 
 func runTurn(ctx context.Context, a retainedAdapter, s *session, fresh bool, root, meta, native, prompt string, schema json.RawMessage, diag io.Writer) (harness.TurnResult, error) {

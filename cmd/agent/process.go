@@ -22,7 +22,7 @@ func foreground(ctx context.Context, args []string) error {
 		return err
 	}
 	defer writer.Close()
-	cmd := exec.Command(binary, append([]string{"_run-prompt"}, args...)...)
+	cmd := exec.Command(binary, append([]string{"_turn"}, args...)...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = reader, os.Stdout, os.Stderr
 	err = cmd.Start()
 	_ = reader.Close()
@@ -42,21 +42,16 @@ func foreground(ctx context.Context, args []string) error {
 
 func runProcess(ctx context.Context) error {
 	args := os.Args[1:]
-	if len(args) > 0 {
-		switch args[0] {
-		case "run-prompt":
-			return foreground(ctx, args[1:])
-		case "_run-prompt":
-			turnCtx, cancel := context.WithCancel(ctx)
-			defer cancel()
-			go func() {
-				_, _ = io.Copy(io.Discard, os.Stdin)
-				cancel()
-			}()
-			return command(turnCtx, append([]string{"run-prompt"}, args[1:]...), os.Stdout, os.Stderr)
-		}
+	if len(args) > 0 && args[0] == "_turn" {
+		turnCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		go func() {
+			_, _ = io.Copy(io.Discard, os.Stdin)
+			cancel()
+		}()
+		return command(turnCtx, args[1:], os.Stdout, os.Stderr)
 	}
-	return command(ctx, args, os.Stdout, os.Stderr)
+	return foreground(ctx, args)
 }
 
 func reportError(err error) {

@@ -54,7 +54,7 @@ func TestLiveContinuation(t *testing.T) {
 		return out.String(), diag.String(), err
 	}
 	fact := newID("fact_")
-	out, diag, err := call("first", other, bin, "run-prompt", "--provider", provider, "--model", model, "--workdir", work, "--state-dir", root, "Remember this random fact for our conversation: "+fact+". Do not use tools or write files. Reply exactly READY.")
+	out, diag, err := call("first", other, bin, "--provider", provider, "--model", model, "--workdir", work, "--state-dir", root, "Remember this random fact for our conversation: "+fact+". Do not use tools or write files. Reply exactly READY.")
 	if err != nil || strings.TrimSpace(out) != "READY" {
 		t.Fatalf("initial: %q, %v\n%s", out, err, diag)
 	}
@@ -66,7 +66,7 @@ func TestLiveContinuation(t *testing.T) {
 	closed := false
 	t.Cleanup(func() {
 		if !closed {
-			cmd := exec.Command(bin, "run-prompt", "--state-dir", root, "--close", id)
+			cmd := exec.Command(bin, "--state-dir", root, "--close", id)
 			_ = cmd.Run()
 		}
 	})
@@ -100,7 +100,7 @@ func TestLiveContinuation(t *testing.T) {
 	if err != nil || json.Unmarshal([]byte(out), &recalled) != nil || recalled.Fact != fact || firstID == "" || readNative() != firstID {
 		t.Fatalf("resume: %q %v\n%s", out, err, diag)
 	}
-	out, diag, err = call("close", other, bin, "run-prompt", "--state-dir", root, "--close", id)
+	out, diag, err = call("close", other, bin, "--state-dir", root, "--close", id)
 	if err != nil || out != "" {
 		t.Fatalf("close: %q %v %s", out, err, diag)
 	}
@@ -119,7 +119,7 @@ func TestLiveContinuation(t *testing.T) {
 			t.Fatalf("native history after close: %v", e)
 		}
 	}
-	out, diag, err = call("closed", other, bin, "run-prompt", "--state-dir", root, "--resume", id, "another turn")
+	out, diag, err = call("closed", other, bin, "--state-dir", root, "--resume", id, "another turn")
 	if err == nil || out != "" || !strings.Contains(diag, "closed") {
 		t.Fatalf("closed accepted: %s %s", out, diag)
 	}

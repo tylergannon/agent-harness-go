@@ -39,7 +39,7 @@ exec sleep 60
 	t.Setenv("AGENT_STATE_DIR", state)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "run-prompt", "--provider", "agy", "--model", "fixture", "wait")
+	cmd := exec.CommandContext(ctx, bin, "--provider", "agy", "--model", "fixture", "wait")
 	var diag bytes.Buffer
 	cmd.Stderr = &diag
 	cmd.WaitDelay = 5 * time.Second
@@ -70,7 +70,7 @@ exec sleep 60
 	if !strings.Contains(diag.String(), "start a new session") {
 		t.Fatalf("missing interrupted first-turn instruction: %s", &diag)
 	}
-	if log, err := exec.CommandContext(ctx, bin, "run-prompt", "--close", id).CombinedOutput(); err != nil {
+	if log, err := exec.CommandContext(ctx, bin, "--close", id).CombinedOutput(); err != nil {
 		t.Fatalf("close: %v %s", err, log)
 	}
 }
@@ -113,7 +113,7 @@ exec "$FIXTURE_TEST_BINARY" -test.run=TestClaudeProcessFixture --
 			if strings.HasPrefix(mode, "claude-") {
 				provider = "claude"
 			}
-			cmd := exec.Command(bin, "run-prompt", "--provider", provider, "--model", "fixture", "wait")
+			cmd := exec.Command(bin, "--provider", provider, "--model", "fixture", "wait")
 			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 			var diag bytes.Buffer
 			cmd.Stderr = &diag
@@ -150,7 +150,7 @@ exec "$FIXTURE_TEST_BINARY" -test.run=TestClaudeProcessFixture --
 				t.Fatal(diag.String())
 			}
 			for _, args := range [][]string{{"--close", id}, {"--resume", id, "again"}} {
-				log, err := exec.Command(bin, append([]string{"run-prompt"}, args...)...).CombinedOutput()
+				log, err := exec.Command(bin, args...).CombinedOutput()
 				if err == nil || !bytes.Contains(log, []byte("active operation")) {
 					t.Fatalf("native still working, command %v: %v %s", args, err, log)
 				}
@@ -160,7 +160,7 @@ exec "$FIXTURE_TEST_BINARY" -test.run=TestClaudeProcessFixture --
 			}
 			deadline = time.Now().Add(3 * time.Second)
 			for {
-				log, err := exec.Command(bin, "run-prompt", "--close", id).CombinedOutput()
+				log, err := exec.Command(bin, "--close", id).CombinedOutput()
 				if err == nil {
 					break
 				}
