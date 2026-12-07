@@ -17,6 +17,7 @@ type savedSession struct {
 	Tools                                       *[]string `json:",omitempty"`
 	ID, NativeID, Model, Workdir, Root, History string
 	HasHistory                                  bool
+	RetainHistory                               bool `json:",omitempty"`
 }
 
 // SaveSession persists native continuation information for the agent executor.
@@ -34,7 +35,7 @@ func (a *Adapter) SaveSession(_ context.Context, id, path string) error {
 		original := s.session.SessionFile()
 		parentRoot := filepath.Dir(filepath.Dir(original))
 		var err error
-		root, err = os.MkdirTemp(a.config.SessionDir, "pi-")
+		root, err = os.MkdirTemp(a.config.SessionDir, "gimbal-pi-")
 		if err != nil {
 			return err
 		}
@@ -68,10 +69,11 @@ func (a *Adapter) SaveSession(_ context.Context, id, path string) error {
 			return err
 		}
 		s.root = root
+		s.retainHistory = a.config.SessionDir != ""
 		keep = true
 		_ = os.Remove(original)
 	}
-	return checkpoint.Write(path, savedSession{&a.config.Tools, id, s.nativeID, s.model, s.workdir, root, s.session.SessionFile(), checkpoint.Exists(s.session.SessionFile())})
+	return checkpoint.Write(path, savedSession{&a.config.Tools, id, s.nativeID, s.model, s.workdir, root, s.session.SessionFile(), checkpoint.Exists(s.session.SessionFile()), s.retainHistory})
 }
 
 // LoadSession reopens Pi's Go history and agent without replaying a prompt.
@@ -85,7 +87,7 @@ func (a *Adapter) LoadSession(ctx context.Context, path string, closing bool) (s
 	}
 	if closing {
 		a.mu.Lock()
-		a.sessions[saved.ID] = &sessionState{id: saved.ID, root: saved.Root}
+		a.sessions[saved.ID] = &sessionState{id: saved.ID, retainHistory: saved.RetainHistory, root: saved.Root}
 		a.mu.Unlock()
 		return saved.ID, nil
 	}
@@ -107,7 +109,7 @@ func (a *Adapter) LoadSession(ctx context.Context, path string, closing bool) (s
 	if err != nil {
 		return "", err
 	}
-	s := &sessionState{id: saved.ID, nativeID: saved.NativeID, model: saved.Model, workdir: saved.Workdir, root: saved.Root, session: result.Session}
+	s := &sessionState{id: saved.ID, nativeID: saved.NativeID, model: saved.Model, workdir: saved.Workdir, retainHistory: saved.RetainHistory, root: saved.Root, session: result.Session}
 	a.mu.Lock()
 	a.sessions[saved.ID] = s
 	a.mu.Unlock()

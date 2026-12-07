@@ -2,6 +2,7 @@ package codex
 
 import (
 	"context"
+	"errors"
 
 	"os"
 	"path/filepath"
@@ -142,5 +143,27 @@ func TestSteerWithNoTurnRunningIsDropped(t *testing.T) {
 	}
 	if _, err := ad.Steer(context.Background(), "unknown-thread", "change course"); err == nil {
 		t.Fatal("Steer on an unknown session = nil, want an error")
+	}
+}
+
+func TestRestoredCloseRequiresNativeArchive(t *testing.T) {
+	a := New(ReadOnly).(*adapter)
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "native.json")
+	if err := os.WriteFile(path, []byte(`{"ID":"thread-unconfirmed","Model":"example"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	script := "#!/bin/sh\n" + `echo '{"status":"stopped","socketPath":"/no/socket"}'` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	id, err := a.LoadSession(ctx, path, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = a.Close(ctx, id); !errors.Is(err, errDaemonNotRunning) {
+		t.Fatalf("archive while daemon stopped: %v", err)
 	}
 }

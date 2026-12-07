@@ -68,9 +68,11 @@ type adapter struct {
 }
 
 type session struct {
-	model   string
-	effort  string
-	workdir string
+	// A restored close must confirm archival of the durable native thread.
+	confirmArchive bool
+	model          string
+	effort         string
+	workdir        string
 
 	mu         sync.Mutex
 	active     *activeTurn
@@ -554,7 +556,7 @@ func (a *adapter) releaseSession(ctx context.Context, sessionID, method string) 
 		}
 	}()
 	conn, err := a.connection(ctx, false)
-	if err != nil && !errors.Is(err, errDaemonNotRunning) {
+	if err != nil && (!errors.Is(err, errDaemonNotRunning) || (method == "thread/archive" && s.confirmArchive)) {
 		return fmt.Errorf("codex: %s %s unconfirmed; local scope released: %w", method, sessionID, err)
 	}
 	if conn != nil {

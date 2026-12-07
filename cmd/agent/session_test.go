@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	harness "github.com/tylergannon/agent-harness"
+	"github.com/tylergannon/agent-harness/internal/checkpoint"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -148,5 +151,60 @@ func TestStateRootAndInvalidFlags(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(home, ".agent")); !os.IsNotExist(err) {
 		t.Fatalf("invalid flags created state: %v", err)
+	}
+}
+
+// A successful native result is independent of releasing this process's handle.
+type detachFailure struct{ retainedAdapter }
+
+func (detachFailure) LoadSession(context.Context, string, bool) (string, error) { return "native", nil }
+func (detachFailure) SaveSession(context.Context, string, string) error         { return nil }
+func (detachFailure) RunTurn(context.Context, string, string, json.RawMessage, func(harness.Event) error) (harness.TurnResult, error) {
+	return harness.TurnResult{Output: json.RawMessage(`"accepted"`)}, nil
+}
+func (detachFailure) DetachSession(context.Context, string) error {
+	return errors.New("detach unconfirmed")
+}
+
+func TestValidatedAnswerSurvivesDetachFailure(t *testing.T) {
+	root := t.TempDir()
+	var diag bytes.Buffer
+	s := session{ID: newID("session_")}
+	meta := filepath.Join(root, "session.json")
+	result, err := runTurn(t.Context(), detachFailure{}, &s, false, root, meta, "native.json", "answer", nil, &diag)
+	if err != nil || string(result.Output) != `"accepted"` || s.PendingRun != "" || !strings.Contains(diag.String(), "detach unconfirmed") {
+		t.Fatalf("%s %v %s", result.Output, err, &diag)
+	}
+	paths, err := filepath.Glob(filepath.Join(root, "runs", "*", "run.json"))
+	if err != nil || len(paths) != 1 {
+		t.Fatal(paths, err)
+	}
+	var record runRecord
+	if err = checkpoint.Read(paths[0], &record); err != nil || record.Error != "" || record.DetachError == "" || record.Result == nil {
+		t.Fatal(record, err)
+	}
+}
+
+func TestCloseWithLostCheckpointReportsUnconfirmedRelease(t *testing.T) {
+	root := t.TempDir()
+	id := newID("session_")
+	dir := filepath.Join(root, "sessions", id)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	s := session{ID: id, Provider: "agy", Model: "fixture", PendingRun: "interrupted"}
+	meta := filepath.Join(dir, "session.json")
+	if err := checkpoint.Write(meta, s); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		var out, diag bytes.Buffer
+		err := command(t.Context(), []string{"run-prompt", "--state-dir", root, "--close", id}, &out, &diag)
+		if err != nil || out.Len() != 0 || !strings.Contains(diag.String(), "release unconfirmed") {
+			t.Fatal(err, diag.String())
+		}
+	}
+	if err := checkpoint.Read(meta, &s); err != nil || !s.Closed || s.Closing || !s.ReleaseUnconfirmed {
+		t.Fatal(s, err)
 	}
 }

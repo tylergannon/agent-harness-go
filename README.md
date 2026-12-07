@@ -79,9 +79,10 @@ continuation command. The CLI keeps checkpoints and settings under
 `sessions/<id>/`, and prompts, outcomes and streamed events under
 `runs/<id>/`. These records can contain private workspace data. Native
 providers can also keep their own history. Closing releases the native session
-and retains the CLI records. Concurrent turns and closes on a busy session
+and retains the CLI records, including the native Pi history under its session directory. Concurrent turns and closes on a busy session
 are rejected. After an abrupt exit during a turn, inspect its records before
-closing it. Go callers continue to supply their own checkpoint paths.
+closing it. If the process stopped before recording a native handle, close
+seals the CLI session and reports that native release is unconfirmed. Go callers continue to supply their own checkpoint paths.
 
 | Provider | Initial selection and permissions |
 | --- | --- |

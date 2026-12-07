@@ -32,7 +32,7 @@ func (a *adapter) LoadSession(ctx context.Context, path string, closing bool) (s
 	}
 	if closing {
 		a.mu.Lock()
-		a.sessions[saved.ID] = &session{model: saved.Model, effort: saved.Effort, workdir: saved.Workdir}
+		a.sessions[saved.ID] = &session{confirmArchive: true, model: saved.Model, effort: saved.Effort, workdir: saved.Workdir}
 		a.mu.Unlock()
 		return saved.ID, nil
 	}

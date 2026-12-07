@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -25,6 +26,7 @@ type session struct {
 	Policy                               permissions
 	PendingRun                           string
 	Closing, Closed                      bool
+	ReleaseUnconfirmed                   bool `json:",omitempty"`
 }
 
 type runRecord struct {
@@ -34,6 +36,7 @@ type runRecord struct {
 	Finished        *time.Time          `json:",omitempty"`
 	Result          *harness.TurnResult `json:",omitempty"`
 	Error           string              `json:",omitempty"`
+	DetachError     string              `json:",omitempty"`
 }
 
 func newID(prefix string) string {
@@ -139,6 +142,9 @@ func operate(ctx context.Context, o options, prompt string, out, diag io.Writer)
 		if err = s.close(ctx, a, meta, native); err != nil {
 			return err
 		}
+		if s.ReleaseUnconfirmed {
+			fmt.Fprintln(diag, "Native release unconfirmed: the checkpoint is missing.")
+		}
 		_, err = fmt.Fprintf(diag, "Closed session %s\n", id)
 		return err
 	}
@@ -173,6 +179,9 @@ func operate(ctx context.Context, o options, prompt string, out, diag io.Writer)
 		schema = json.RawMessage(o.schema)
 	}
 	result, err := runTurn(ctx, a, &s, fresh, o.root, meta, native, prompt, schema, diag)
+	if s.PendingRun == "" && !s.Closed {
+		defer func() { fmt.Fprintln(diag, continuationCommand(o, id)) }()
+	}
 	if err != nil {
 		return err
 	}
@@ -188,12 +197,27 @@ func operate(ctx context.Context, o options, prompt string, out, diag io.Writer)
 	if _, err = io.WriteString(out, answer); err != nil {
 		return err
 	}
+	return nil
+}
+
+func continuationCommand(o options, id string) string {
+	name := "agent"
+	if exe, err := os.Executable(); err == nil {
+		installed, _ := exec.LookPath("agent")
+		actual, ea := os.Stat(exe)
+		onPath, ep := os.Stat(installed)
+		if ea == nil && (ep != nil || !os.SameFile(actual, onPath)) {
+			name = quoteArg(exe)
+			if runtime.GOOS == "windows" {
+				name = "& " + name
+			}
+		}
+	}
 	rootFlag := ""
 	if o.customRoot {
 		rootFlag = " --state-dir " + quoteArg(o.root)
 	}
-	_, err = fmt.Fprintf(diag, "To continue this session, run: agent run-prompt%s --resume %s \"Your next prompt\"\n", rootFlag, id)
-	return err
+	return fmt.Sprintf("To continue this session, run: %s run-prompt%s --resume %s \"Your next prompt\"", name, rootFlag, id)
 }
 
 func runTurn(ctx context.Context, a retainedAdapter, s *session, fresh bool, root, meta, native, prompt string, schema json.RawMessage, diag io.Writer) (harness.TurnResult, error) {
@@ -216,10 +240,13 @@ func runTurn(ctx context.Context, a retainedAdapter, s *session, fresh bool, roo
 	if err = checkpoint.Write(meta, s); err != nil {
 		return harness.TurnResult{}, err
 	}
-	result, usable, turnErr := execute(ctx, a, s, fresh, native, runDir, prompt, schema)
+	result, usable, turnErr := execute(ctx, a, s, fresh, native, runDir, &record)
 	end := time.Now().UTC()
 	record.Finished = &end
 	record.Result = &result
+	if record.DetachError != "" {
+		fmt.Fprintf(diag, "Native detach: %s\n", record.DetachError)
+	}
 	if turnErr != nil {
 		record.Error = turnErr.Error()
 	}
@@ -243,18 +270,27 @@ func (s *session) close(ctx context.Context, a retainedAdapter, meta, native str
 	if err := checkpoint.Write(meta, s); err != nil {
 		return err
 	}
-	nid, err := a.LoadSession(ctx, native, true)
-	if err != nil {
-		return err
-	}
-	if err = a.Close(ctx, nid); err != nil {
-		return err
+	if _, err := os.Stat(native); errors.Is(err, os.ErrNotExist) {
+		// A process can die between native allocation and the first checkpoint.
+		// Close the CLI record without claiming confirmed native release.
+		s.ReleaseUnconfirmed = true
+	} else {
+		if err != nil {
+			return err
+		}
+		nid, err := a.LoadSession(ctx, native, true)
+		if err != nil {
+			return err
+		}
+		if err = a.Close(ctx, nid); err != nil {
+			return err
+		}
 	}
 	s.Closed, s.Closing = true, false
 	return checkpoint.Write(meta, s)
 }
 
-func execute(ctx context.Context, a retainedAdapter, s *session, fresh bool, native, runDir, prompt string, schema json.RawMessage) (result harness.TurnResult, usable bool, err error) {
+func execute(ctx context.Context, a retainedAdapter, s *session, fresh bool, native, runDir string, record *runRecord) (result harness.TurnResult, usable bool, err error) {
 	var nid string
 	if fresh {
 		nid, err = a.CreateSession(ctx, s.Model, s.Effort, s.Workdir)
@@ -271,7 +307,9 @@ func execute(ctx context.Context, a retainedAdapter, s *session, fresh bool, nat
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		err = errors.Join(err, a.DetachSession(cleanup, nid))
+		if e := a.DetachSession(cleanup, nid); e != nil {
+			record.DetachError = e.Error()
+		}
 	}()
 	if fresh {
 		if err = a.SaveSession(ctx, nid, native); err != nil {
@@ -286,7 +324,7 @@ func execute(ctx context.Context, a retainedAdapter, s *session, fresh bool, nat
 	}
 	var mu sync.Mutex
 	enc := json.NewEncoder(f)
-	result, err = a.RunTurn(ctx, nid, prompt, schema, func(e harness.Event) error { mu.Lock(); defer mu.Unlock(); return enc.Encode(e) })
+	result, err = a.RunTurn(ctx, nid, record.Prompt, record.Schema, func(e harness.Event) error { mu.Lock(); defer mu.Unlock(); return enc.Encode(e) })
 	saveErr := a.SaveSession(context.WithoutCancel(ctx), nid, native)
 	var uncertain *harness.DeliveryUncertain
 	// A failed first turn may precede native conversation creation (agy and

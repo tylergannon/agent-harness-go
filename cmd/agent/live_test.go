@@ -105,6 +105,20 @@ func TestLiveContinuation(t *testing.T) {
 		t.Fatalf("close: %q %v %s", out, err, diag)
 	}
 	closed = true
+	if provider == "pi" {
+		var cp struct{ History string }
+		data, e := os.ReadFile(filepath.Join(root, "sessions", id, "native.json"))
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e = json.Unmarshal(data, &cp); e != nil {
+			t.Fatal(e)
+		}
+		history, e := os.ReadFile(cp.History)
+		if e != nil || !bytes.Contains(history, []byte(fact)) {
+			t.Fatalf("native history after close: %v", e)
+		}
+	}
 	out, diag, err = call("closed", other, bin, "run-prompt", "--state-dir", root, "--resume", id, "another turn")
 	if err == nil || out != "" || !strings.Contains(diag, "closed") {
 		t.Fatalf("closed accepted: %s %s", out, diag)
