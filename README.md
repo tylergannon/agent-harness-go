@@ -50,3 +50,45 @@ that support it.
 | `agy` | Set `agy.Permissions.Mode`, `Sandbox`, and `SkipToolApproval` independently. Resumes the native conversation and steers by interrupting and continuing. The headless CLI does not support forking. |
 
 The [Pi provenance note](third_party/pi/README.md) records the upstream commits used for the original Go port.
+
+## Standalone CLI
+
+Build with `go build -o agent ./cmd/agent` and place the binary on your PATH.
+Start with an explicit provider and its native model ID. The directory defaults
+to the current working directory.
+
+```sh
+agent run-prompt --provider codex --model gpt-6-luna --workdir ./project \
+  --state-dir "$HOME/agent-state" 'Explain the entry point.'
+agent run-prompt --state-dir "$HOME/agent-state" --resume SESSION_ID \
+  --output-schema '{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"],"additionalProperties":false}' \
+  'Summarize your previous answer.'
+agent run-prompt --state-dir "$HOME/agent-state" --close SESSION_ID
+```
+
+The final text or validated JSON goes to stdout. Stderr includes the session
+ID, the paths for inspecting the session and run, and a continuation command
+you can paste into another shell. Replace its final prompt with your next turn.
+Each invocation restores the native conversation, workspace, exact model,
+effort and permissions. Set `--timeout` to bound the operation (default 20
+minutes). Interrupting the process requests cancellation of the native turn.
+
+State directory precedence is **`--state-dir`, then `AGENT_STATE_DIR`, then
+`~/.agent`**. A custom root is expanded to an absolute path in the printed
+continuation command. The CLI keeps checkpoints and settings under
+`sessions/<id>/`, and prompts, outcomes and streamed events under
+`runs/<id>/`. These records can contain private workspace data. Native
+providers can also keep their own history. Closing releases the native session
+and retains the CLI records. Concurrent turns and closes on a busy session
+are rejected. After an abrupt exit during a turn, inspect its records before
+closing it. Go callers continue to supply their own checkpoint paths.
+
+| Provider | Initial selection and permissions |
+| --- | --- |
+| `codex` | `--model` takes a Codex model ID. `--codex-sandbox` defaults to `read-only` and also accepts `workspace-write` and `danger-full-access`. |
+| `claude` | Use a Claude model ID. `--claude-permission` selects the native permission mode (default `default`). `--claude-text-only` disables tools. |
+| `pi` | Use a Diffusion Router model ID, e.g. `diffusion/deepseek-4.1-flash`, and set `DIFFUSION_API_KEY`. `--pi-tools` accepts `none` (CLI default), `default` for Pi's normal tools, or a list such as `read,grep`. Pi has no separate effort setting. |
+| `agy` | Use an ID reported by `agy models`. `--agy-mode`, `--agy-sandbox` and `--agy-skip-tool-approval` select independent native controls. Omitted flags use Antigravity’s configured policies. |
+
+Set `--effort` when the provider accepts a separate reasoning level. When an
+Antigravity model ID already includes the level, pass that exact ID by itself.

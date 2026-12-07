@@ -374,6 +374,7 @@ func TestEffortReachesTheProcess(t *testing.T) {
 	}{
 		{name: "base model takes the flag", model: "gemini-test", effort: "low", want: "low"},
 		{name: "no effort, no flag", model: "gemini-test", effort: "", want: ""},
+		{name: "extra-high model name fixes effort", model: "gemini-test-xhigh", effort: "xhigh", want: ""},
 		{name: "model name fixes effort", model: "gemini-test-high", effort: "high", want: ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {

@@ -33,6 +33,8 @@ const providerName = string(config.ProviderDiffusion)
 // Config configures a native Pi adapter. The zero value uses the Diffusion
 // Router endpoint and the DIFFUSION_API_KEY environment variable.
 type Config struct {
+	// SessionDir is an optional parent directory for native session storage. Empty uses the system temporary directory.
+	SessionDir string
 	// Tools restricts the native tool set. Nil selects Pi defaults; an empty slice disables tools.
 	Tools    []string
 	Endpoint string
@@ -87,7 +89,7 @@ func (a *Adapter) CreateSession(ctx context.Context, modelName, effort, workdir 
 	if key == "" {
 		return "", errors.New("pi: DIFFUSION_API_KEY is required")
 	}
-	root, err := os.MkdirTemp("", "gimbal-pi-")
+	root, err := os.MkdirTemp(a.config.SessionDir, "pi-")
 	if err != nil {
 		return "", fmt.Errorf("pi: create session directory: %w", err)
 	}

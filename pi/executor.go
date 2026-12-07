@@ -34,7 +34,7 @@ func (a *Adapter) SaveSession(_ context.Context, id, path string) error {
 		original := s.session.SessionFile()
 		parentRoot := filepath.Dir(filepath.Dir(original))
 		var err error
-		root, err = os.MkdirTemp("", "gimbal-pi-")
+		root, err = os.MkdirTemp(a.config.SessionDir, "pi-")
 		if err != nil {
 			return err
 		}
