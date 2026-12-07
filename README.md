@@ -99,7 +99,7 @@ import (
     "fmt"
     "time"
 
-    harness "github.com/tylergannon/agent-harness"
+    "github.com/tylergannon/agent-harness"
     "github.com/tylergannon/agent-harness/codex"
 )
 
