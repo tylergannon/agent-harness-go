@@ -83,7 +83,10 @@ continuation command. The CLI keeps checkpoints and settings under
 providers can also keep their own history. Closing releases the native session
 and retains the CLI records, including the native Pi history under its session directory. Concurrent turns and closes on a busy session
 are rejected. The CLI protects local native processes through owner exit and checks Codex’s
-native thread status before archiving a retained session.
+native thread status before archiving a retained session. On Unix, after an
+unconfirmed turn, a surviving native child holding the printed lock file
+keeps the session busy until it exits. A successfully completed turn may
+intentionally leave a background service running.
 After an abrupt exit during a turn, inspect its records before
 closing it. If the turn owner died before recording its outcome or native handle, close
 seals the CLI session and reports that native release is unconfirmed. Go callers continue to supply their own checkpoint paths.

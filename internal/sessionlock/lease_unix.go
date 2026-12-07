@@ -23,7 +23,6 @@ func Acquire(path string) (*os.File, error) {
 	return f, nil
 }
 func Release(f *os.File) {
-	_ = unix.Flock(int(f.Fd()), unix.LOCK_UN)
 	_ = f.Close()
 }
 
@@ -31,10 +30,17 @@ func Release(f *os.File) {
 // launchers (including the Claude SDK) pass this open file description
 // through exec. F_DUPFD allocates a descriptor without FD_CLOEXEC and
 // keeps it out of the launcher's stdio range.
-func ProtectChildren(lock *os.File) (func(), error) {
+func ProtectChildren(lock *os.File) (func(bool), error) {
 	fd, err := unix.FcntlInt(lock.Fd(), unix.F_DUPFD, 16)
 	if err != nil {
 		return nil, err
 	}
-	return func() { _ = unix.Close(fd) }, nil
+	return func(completed bool) {
+		// A completed turn may deliberately leave a server running. An
+		// unconfirmed turn keeps its lease through the last inherited fd.
+		if completed {
+			_ = unix.Flock(fd, unix.LOCK_UN)
+		}
+		_ = unix.Close(fd)
+	}, nil
 }

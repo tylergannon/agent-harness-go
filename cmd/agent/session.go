@@ -115,7 +115,7 @@ func operate(ctx context.Context, o options, prompt string, out, diag io.Writer)
 	}
 	lock, err := sessionlock.Acquire(filepath.Join(dir, "owner.lock"))
 	if err != nil {
-		return fmt.Errorf("open session %s: %w", id, err)
+		return fmt.Errorf("open session lock %s: %w", filepath.Join(dir, "owner.lock"), err)
 	}
 	defer sessionlock.Release(lock)
 
@@ -173,12 +173,13 @@ func operate(ctx context.Context, o options, prompt string, out, diag io.Writer)
 	}
 	// These providers execute in this dedicated turn process or its children.
 	// The shared Codex daemon owns many other sessions and must never inherit a lease.
+	turnCompleted := false
 	if s.Provider != "codex" {
 		done, err := sessionlock.ProtectChildren(lock)
 		if err != nil {
 			return err
 		}
-		defer done()
+		defer func() { done(turnCompleted) }()
 	}
 	if _, err = fmt.Fprintf(diag, "Session: %s\nState: %s\n", s.ID, dir); err != nil {
 		return err
@@ -188,6 +189,7 @@ func operate(ctx context.Context, o options, prompt string, out, diag io.Writer)
 		schema = json.RawMessage(o.schema)
 	}
 	result, err := runTurn(ctx, a, &s, fresh, o.root, meta, native, prompt, schema, diag)
+	turnCompleted = err == nil
 	if s.PendingRun == "" && !s.Closed {
 		defer func() { fmt.Fprintln(diag, continuationCommand(o, id)) }()
 	}

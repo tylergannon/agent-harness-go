@@ -27,7 +27,7 @@ func Release(f *os.File) { _ = f.Close() }
 // Windows SDK launchers specify their own inherited handle lists. Contain
 // native children in the single-session worker's job so terminating the
 // worker terminates the children too. Never put the shared Codex daemon here.
-func ProtectChildren(_ *os.File) (func(), error) {
+func ProtectChildren(_ *os.File) (func(bool), error) {
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
 		return nil, err
@@ -45,10 +45,10 @@ func ProtectChildren(_ *os.File) (func(), error) {
 		_ = windows.CloseHandle(job)
 		return nil, err
 	}
-	return func() {
+	return func(completed bool) {
 		// Native cleanup finished normally. Disarm before closing the job
 		// containing this process. On failure OS exit owns the final handle.
-		if setFlags(0) == nil {
+		if completed && setFlags(0) == nil {
 			_ = windows.CloseHandle(job)
 		}
 	}, nil

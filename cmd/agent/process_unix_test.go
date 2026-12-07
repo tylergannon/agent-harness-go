@@ -102,14 +102,15 @@ exec "$FIXTURE_TEST_BINARY" -test.run=TestClaudeProcessFixture --
 		t.Fatal(err)
 	}
 	t.Setenv("FIXTURE_TEST_BINARY", exe)
-	for _, mode := range []string{"owner", "group", "claude-owner"} {
+	for _, mode := range []string{"owner", "group", "claude-owner", "claude-error"} {
 		t.Run(mode, func(t *testing.T) {
 			state := t.TempDir()
 			pids := filepath.Join(state, "pids")
 			t.Setenv("AGENT_STATE_DIR", state)
 			t.Setenv("PIDS", pids)
+			t.Setenv("CLAUDE_FIXTURE_BACKGROUND", strconv.FormatBool(mode == "claude-error"))
 			provider := "agy"
-			if mode == "claude-owner" {
+			if strings.HasPrefix(mode, "claude-") {
 				provider = "claude"
 			}
 			cmd := exec.Command(bin, "run-prompt", "--provider", provider, "--model", "fixture", "wait")
@@ -138,8 +139,10 @@ exec "$FIXTURE_TEST_BINARY" -test.run=TestClaudeProcessFixture --
 			if mode == "group" {
 				target = -cmd.Process.Pid
 			}
-			if err := syscall.Kill(target, syscall.SIGKILL); err != nil {
-				t.Fatal(err)
+			if mode != "claude-error" {
+				if err := syscall.Kill(target, syscall.SIGKILL); err != nil {
+					t.Fatal(err)
+				}
 			}
 			_ = cmd.Wait()
 			id := strings.TrimPrefix(strings.Split(diag.String(), "\n")[0], "Session: ")
@@ -192,6 +195,16 @@ func TestClaudeProcessFixture(t *testing.T) {
 				os.Exit(1)
 			}
 		case "user":
+			if os.Getenv("CLAUDE_FIXTURE_BACKGROUND") == "true" {
+				child := exec.Command("sleep", "60")
+				if err := child.Start(); err != nil {
+					os.Exit(1)
+				}
+				if err := os.WriteFile(os.Getenv("PIDS"), []byte(fmt.Sprintf("%d %d", os.Getppid(), child.Process.Pid)), 0600); err != nil {
+					os.Exit(1)
+				}
+				os.Exit(0) // Native stream ended before a result, leaving a grandchild.
+			}
 			if err := os.WriteFile(os.Getenv("PIDS"), []byte(fmt.Sprintf("%d %d", os.Getppid(), os.Getpid())), 0600); err != nil {
 				os.Exit(1)
 			}
