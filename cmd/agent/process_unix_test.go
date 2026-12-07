@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -89,13 +90,29 @@ exec sleep 60
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", root+string(os.PathListSeparator)+os.Getenv("PATH"))
-	for _, mode := range []string{"owner", "group"} {
+	claudeScript := `#!/bin/sh
+if [ "$1" = "--version" ]; then echo "1.0.0"; exit; fi
+exec "$FIXTURE_TEST_BINARY" -test.run=TestClaudeProcessFixture --
+`
+	if err := os.WriteFile(filepath.Join(root, "claude"), []byte(claudeScript), 0700); err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FIXTURE_TEST_BINARY", exe)
+	for _, mode := range []string{"owner", "group", "claude-owner"} {
 		t.Run(mode, func(t *testing.T) {
 			state := t.TempDir()
 			pids := filepath.Join(state, "pids")
 			t.Setenv("AGENT_STATE_DIR", state)
 			t.Setenv("PIDS", pids)
-			cmd := exec.Command(bin, "run-prompt", "--provider", "agy", "--model", "fixture", "wait")
+			provider := "agy"
+			if mode == "claude-owner" {
+				provider = "claude"
+			}
+			cmd := exec.Command(bin, "run-prompt", "--provider", provider, "--model", "fixture", "wait")
 			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 			var diag bytes.Buffer
 			cmd.Stderr = &diag
@@ -150,5 +167,36 @@ exec sleep 60
 				time.Sleep(10 * time.Millisecond)
 			}
 		})
+	}
+}
+
+// The Claude SDK connects over stdio. Reply to its initialization request
+// before simulating an active native turn, in exactly the process it spawned.
+func TestClaudeProcessFixture(t *testing.T) {
+	if os.Getenv("FIXTURE_TEST_BINARY") == "" {
+		return
+	}
+	d := json.NewDecoder(os.Stdin)
+	e := json.NewEncoder(os.Stdout)
+	for {
+		var msg struct {
+			Type    string `json:"type"`
+			Request string `json:"request_id"`
+		}
+		if err := d.Decode(&msg); err != nil {
+			os.Exit(0)
+		}
+		switch msg.Type {
+		case "control_request":
+			if err := e.Encode(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": msg.Request, "response": map[string]any{}}}); err != nil {
+				os.Exit(1)
+			}
+		case "user":
+			if err := os.WriteFile(os.Getenv("PIDS"), []byte(fmt.Sprintf("%d %d", os.Getppid(), os.Getpid())), 0600); err != nil {
+				os.Exit(1)
+			}
+			time.Sleep(time.Minute)
+			os.Exit(0)
+		}
 	}
 }

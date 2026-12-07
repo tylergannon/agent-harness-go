@@ -3,11 +3,9 @@
 package sessionlock
 
 import (
-	"context"
 	"errors"
 	"golang.org/x/sys/unix"
 	"os"
-	"os/exec"
 )
 
 func Acquire(path string) (*os.File, error) {
@@ -28,9 +26,15 @@ func Release(f *os.File) {
 	_ = unix.Flock(int(f.Fd()), unix.LOCK_UN)
 	_ = f.Close()
 }
-func Inherit(ctx context.Context, cmd *exec.Cmd) (func(), error) {
-	if f := lease(ctx); f != nil {
-		cmd.ExtraFiles = append(cmd.ExtraFiles, f)
+
+// ProtectChildren is used only in the single-session CLI worker. Native
+// launchers (including the Claude SDK) pass this open file description
+// through exec. F_DUPFD allocates a descriptor without FD_CLOEXEC and
+// keeps it out of the launcher's stdio range.
+func ProtectChildren(lock *os.File) (func(), error) {
+	fd, err := unix.FcntlInt(lock.Fd(), unix.F_DUPFD, 16)
+	if err != nil {
+		return nil, err
 	}
-	return func() {}, nil
+	return func() { _ = unix.Close(fd) }, nil
 }

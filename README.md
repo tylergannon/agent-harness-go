@@ -82,8 +82,8 @@ continuation command. The CLI keeps checkpoints and settings under
 `runs/<id>/`. These records can contain private workspace data. Native
 providers can also keep their own history. Closing releases the native session
 and retains the CLI records, including the native Pi history under its session directory. Concurrent turns and closes on a busy session
-are rejected. Antigravity also holds the session lock while its native process
-is active, so an abruptly killed turn owner cannot expose a busy session for reuse.
+are rejected. The CLI protects local native processes through owner exit and checks Codex’s
+native thread status before archiving a retained session.
 After an abrupt exit during a turn, inspect its records before
 closing it. If the turn owner died before recording its outcome or native handle, close
 seals the CLI session and reports that native release is unconfirmed. Go callers continue to supply their own checkpoint paths.

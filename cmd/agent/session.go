@@ -118,7 +118,7 @@ func operate(ctx context.Context, o options, prompt string, out, diag io.Writer)
 		return fmt.Errorf("open session %s: %w", id, err)
 	}
 	defer sessionlock.Release(lock)
-	ctx = sessionlock.WithLease(ctx, lock)
+
 	if fresh {
 		if err = checkpoint.Write(meta, s); err != nil {
 			return err
@@ -170,6 +170,15 @@ func operate(ctx context.Context, o options, prompt string, out, diag io.Writer)
 		if _, err = workspace(s.Workdir); err != nil {
 			return err
 		}
+	}
+	// These providers execute in this dedicated turn process or its children.
+	// The shared Codex daemon owns many other sessions and must never inherit a lease.
+	if s.Provider != "codex" {
+		done, err := sessionlock.ProtectChildren(lock)
+		if err != nil {
+			return err
+		}
+		defer done()
 	}
 	if _, err = fmt.Fprintf(diag, "Session: %s\nState: %s\n", s.ID, dir); err != nil {
 		return err

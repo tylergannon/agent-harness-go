@@ -1,12 +1,10 @@
 package sessionlock
 
 import (
-	"context"
 	"errors"
 	"golang.org/x/sys/windows"
 	"os"
-	"os/exec"
-	"syscall"
+	"unsafe"
 )
 
 func Acquire(path string) (*os.File, error) {
@@ -14,8 +12,7 @@ func Acquire(path string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Deny sharing. The reservation lasts through the last inherited handle,
-	// including if the process that originally opened it is terminated.
+	// Deny sharing until the owner closes its handle.
 	h, err := windows.CreateFile(p, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.OPEN_ALWAYS, windows.FILE_ATTRIBUTE_NORMAL, 0)
 	if errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
 		return nil, errors.New("session has an active operation; wait for it to finish")
@@ -26,19 +23,33 @@ func Acquire(path string) (*os.File, error) {
 	return os.NewFile(uintptr(h), path), nil
 }
 func Release(f *os.File) { _ = f.Close() }
-func Inherit(ctx context.Context, cmd *exec.Cmd) (func(), error) {
-	f := lease(ctx)
-	if f == nil {
-		return func() {}, nil
-	}
-	p := windows.CurrentProcess()
-	var h windows.Handle
-	if err := windows.DuplicateHandle(p, windows.Handle(f.Fd()), p, &h, 0, true, windows.DUPLICATE_SAME_ACCESS); err != nil {
+
+// Windows SDK launchers specify their own inherited handle lists. Contain
+// native children in the single-session worker's job so terminating the
+// worker terminates the children too. Never put the shared Codex daemon here.
+func ProtectChildren(_ *os.File) (func(), error) {
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
 		return nil, err
 	}
-	if cmd.SysProcAttr == nil {
-		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	var info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+	setFlags := func(flags uint32) error {
+		info.BasicLimitInformation.LimitFlags = flags
+		_, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)))
+		return err
 	}
-	cmd.SysProcAttr.AdditionalInheritedHandles = append(cmd.SysProcAttr.AdditionalInheritedHandles, syscall.Handle(h))
-	return func() { _ = windows.CloseHandle(h) }, nil
+	if err = setFlags(windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE); err == nil {
+		err = windows.AssignProcessToJobObject(job, windows.CurrentProcess())
+	}
+	if err != nil {
+		_ = windows.CloseHandle(job)
+		return nil, err
+	}
+	return func() {
+		// Native cleanup finished normally. Disarm before closing the job
+		// containing this process. On failure OS exit owns the final handle.
+		if setFlags(0) == nil {
+			_ = windows.CloseHandle(job)
+		}
+	}, nil
 }
