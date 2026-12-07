@@ -61,6 +61,17 @@ security import "$p12_path" -k "$keychain" -P "$DEVELOPER_ID_CERTIFICATE_PASSWOR
 security set-key-partition-list -S apple-tool:,apple: -s \
   -k "$keychain_password" "$keychain" >/dev/null
 
+# codesign needs the keychain on the user search list even with --keychain.
+# Deleting the temporary keychain also removes it from the search list.
+search_list="$(security list-keychains -d user)"
+keychains=("$keychain")
+while IFS= read -r existing; do
+  if [[ -n "$existing" && "$existing" != "$keychain" ]]; then
+    keychains+=("$existing")
+  fi
+done < <(sed -n 's/^[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' <<< "$search_list")
+security list-keychains -d user -s "${keychains[@]}"
+
 identity_list="$(security find-identity -v -p codesigning "$keychain")"
 identity_count="$(printf '%s\n' "$identity_list" | awk -F '"' '/Developer ID Application:/ {n++} END {print n+0}')"
 if [[ "$identity_count" -ne 1 ]]; then
