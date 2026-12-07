@@ -19,6 +19,7 @@ import (
 
 	harness "github.com/tylergannon/agent-harness"
 	"github.com/tylergannon/agent-harness/internal/checkpoint"
+	"github.com/tylergannon/agent-harness/internal/sessionlock"
 )
 
 type session struct {
@@ -112,14 +113,12 @@ func operate(ctx context.Context, o options, prompt string, out, diag io.Writer)
 			return err
 		}
 	}
-	lock, err := os.OpenFile(filepath.Join(dir, "owner.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	lock, err := sessionlock.Acquire(filepath.Join(dir, "owner.lock"))
 	if err != nil {
 		return fmt.Errorf("open session %s: %w", id, err)
 	}
-	defer lock.Close()
-	if err = lockSession(lock); err != nil {
-		return err
-	}
+	defer sessionlock.Release(lock)
+	ctx = sessionlock.WithLease(ctx, lock)
 	if fresh {
 		if err = checkpoint.Write(meta, s); err != nil {
 			return err

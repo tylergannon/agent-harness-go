@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/tylergannon/agent-harness/internal/sessionlock"
 	"io"
 	"os"
 	"os/exec"
@@ -331,7 +332,15 @@ func (a *adapter) runOnce(ctx context.Context, s *session, request runRequest) (
 	command.Stdout = output
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
+	// The native child retains the CLI lease across an abrupt owner exit.
+	// A second caller cannot claim or close a session still doing work.
+	release, err := sessionlock.Inherit(ctx, command)
+	if err != nil {
+		_ = output.Close()
+		return nativeResult{}, nil, err
+	}
 	startErr := command.Start()
+	release()
 	_ = output.Close()
 	if startErr != nil {
 		return nativeResult{}, nil, fmt.Errorf("agy: start: %w", startErr)

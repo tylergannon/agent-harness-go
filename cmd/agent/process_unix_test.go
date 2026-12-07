@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -70,5 +71,84 @@ exec sleep 60
 	}
 	if log, err := exec.CommandContext(ctx, bin, "run-prompt", "--close", id).CombinedOutput(); err != nil {
 		t.Fatalf("close: %v %s", err, log)
+	}
+}
+
+func TestOrphanedNativeTurnStillExcludesClose(t *testing.T) {
+	root := t.TempDir()
+	bin := filepath.Join(root, "agent")
+	if log, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v %s", err, log)
+	}
+	script := `#!/bin/sh
+echo '{"event":"init","conversation_id":"orphan"}'
+echo "$PPID $$" > "$PIDS"
+exec sleep 60
+`
+	if err := os.WriteFile(filepath.Join(root, "agy"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", root+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for _, mode := range []string{"owner", "group"} {
+		t.Run(mode, func(t *testing.T) {
+			state := t.TempDir()
+			pids := filepath.Join(state, "pids")
+			t.Setenv("AGENT_STATE_DIR", state)
+			t.Setenv("PIDS", pids)
+			cmd := exec.Command(bin, "run-prompt", "--provider", "agy", "--model", "fixture", "wait")
+			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+			var diag bytes.Buffer
+			cmd.Stderr = &diag
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = cmd.Process.Kill() }()
+			var owner, native int
+			deadline := time.Now().Add(5 * time.Second)
+			for {
+				raw, _ := os.ReadFile(pids)
+				if _, e := fmt.Sscan(string(raw), &owner, &native); e == nil {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("no native pid")
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			// Both PIDs are witnessed in this isolated test, while the child is alive.
+			defer func() { _ = syscall.Kill(native, syscall.SIGKILL) }()
+			target := owner
+			if mode == "group" {
+				target = -cmd.Process.Pid
+			}
+			if err := syscall.Kill(target, syscall.SIGKILL); err != nil {
+				t.Fatal(err)
+			}
+			_ = cmd.Wait()
+			id := strings.TrimPrefix(strings.Split(diag.String(), "\n")[0], "Session: ")
+			if !sessionID.MatchString(id) {
+				t.Fatal(diag.String())
+			}
+			for _, args := range [][]string{{"--close", id}, {"--resume", id, "again"}} {
+				log, err := exec.Command(bin, append([]string{"run-prompt"}, args...)...).CombinedOutput()
+				if err == nil || !bytes.Contains(log, []byte("active operation")) {
+					t.Fatalf("native still working, command %v: %v %s", args, err, log)
+				}
+			}
+			if err := syscall.Kill(native, syscall.SIGKILL); err != nil {
+				t.Fatal(err)
+			}
+			deadline = time.Now().Add(3 * time.Second)
+			for {
+				log, err := exec.Command(bin, "run-prompt", "--close", id).CombinedOutput()
+				if err == nil {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("close after native exit: %v %s", err, log)
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		})
 	}
 }
