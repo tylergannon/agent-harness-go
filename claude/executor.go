@@ -10,6 +10,7 @@ import (
 )
 
 type savedSession struct {
+	CommonPolicy                       bool `json:",omitempty"`
 	TextOnly                           bool
 	UserConfiguration                  bool
 	Mode                               *claudeagent.PermissionMode `json:",omitempty"`
@@ -25,7 +26,7 @@ func (a *adapter) SaveSession(_ context.Context, id, path string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return checkpoint.Write(path, savedSession{ID: id, Model: s.model, Effort: s.effort, Workdir: s.workdir, Parent: s.parent, Fresh: s.fresh, Mode: &a.permissionMode, TextOnly: a.textOnly, UserConfiguration: a.userConfiguration})
+	return checkpoint.Write(path, savedSession{CommonPolicy: a.commonPolicy, ID: id, Model: s.model, Effort: s.effort, Workdir: s.workdir, Parent: s.parent, Fresh: s.fresh, Mode: &a.permissionMode, TextOnly: a.textOnly, UserConfiguration: a.userConfiguration})
 }
 
 // LoadSession rebuilds adapter routing without starting or replaying a turn.
@@ -34,7 +35,9 @@ func (a *adapter) LoadSession(_ context.Context, path string, closing bool) (str
 	if err := checkpoint.Read(path, &saved); err != nil {
 		return "", err
 	}
-	if !closing && saved.Mode != nil && (*saved.Mode != a.permissionMode || saved.TextOnly != a.textOnly || saved.UserConfiguration != a.userConfiguration) {
+	legacyDiffers := !saved.CommonPolicy && saved.Mode != nil &&
+		(*saved.Mode != a.permissionMode || saved.TextOnly != a.textOnly || saved.UserConfiguration != a.userConfiguration)
+	if !closing && (saved.CommonPolicy != a.commonPolicy || legacyDiffers) {
 		return "", errors.New("claude: session permissions differ from saved checkpoint")
 	}
 	a.mu.Lock()

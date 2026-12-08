@@ -32,17 +32,19 @@ type permissions struct {
 func (s session) adapter(dir, mode string) (retainedAdapter, error) {
 	p := s.Policy
 	var a harness.Adapter
+	var err error
 	transport := s.Transport
 	if transport == "" {
 		transport = s.Provider
-	}
-	if mode != "" && transport != "codex-exec" {
-		return nil, fmt.Errorf("common execution mode is pending qualification for %s", s.Provider)
 	}
 	switch transport {
 	case "codex-exec":
 		return codexexec.New(mode == modePlan, s.HarnessArgs), nil
 	case "codex", "codex-app-server":
+		if mode != "" {
+			a, err = codex.NewForMode(mode)
+			break
+		}
 		modes := map[string]codex.Sandbox{"read-only": codex.ReadOnly, "workspace-write": codex.WorkspaceWrite, "danger-full-access": codex.FullAccess}
 		mode, ok := modes[p.CodexSandbox]
 		if !ok {
@@ -50,6 +52,10 @@ func (s session) adapter(dir, mode string) (retainedAdapter, error) {
 		}
 		a = codex.New(mode)
 	case "claude":
+		if mode != "" {
+			a, err = claude.NewForMode(mode)
+			break
+		}
 		if !slices.Contains([]string{"default", "acceptEdits", "plan", "bypassPermissions", "dontAsk", "auto"}, p.ClaudeMode) {
 			return nil, fmt.Errorf("unknown Claude permission mode %q", p.ClaudeMode)
 		}
@@ -61,6 +67,10 @@ func (s session) adapter(dir, mode string) (retainedAdapter, error) {
 	case "pi":
 		if s.Effort != "" {
 			return nil, errors.New("Pi does not support --effort")
+		}
+		if mode != "" {
+			a, err = pi.NewForMode(mode, pi.Config{SessionDir: dir})
+			break
 		}
 		var names []string
 		switch p.PiTools {
@@ -84,12 +94,19 @@ func (s session) adapter(dir, mode string) (retainedAdapter, error) {
 				return nil, fmt.Errorf("--effort %s conflicts with model %s", s.Effort, s.Model)
 			}
 		}
+		if mode != "" {
+			a, err = agy.NewForMode(mode, s.HarnessArgs)
+			break
+		}
 		if !slices.Contains([]string{"", "plan", "auto", "accept-edits"}, p.AgyMode) {
 			return nil, fmt.Errorf("unknown Antigravity mode %q", p.AgyMode)
 		}
 		a = agy.New(agy.Permissions{Mode: p.AgyMode, Sandbox: p.AgySandbox, SkipToolApproval: p.AgySkip})
 	default:
 		return nil, fmt.Errorf("choose --provider codex, claude, pi or agy (got %q)", s.Provider)
+	}
+	if err != nil {
+		return nil, err
 	}
 	return a.(retainedAdapter), nil
 }

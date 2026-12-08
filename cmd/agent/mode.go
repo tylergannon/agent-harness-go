@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"unicode"
 )
 
 const (
@@ -127,7 +126,7 @@ func splitHarnessArgs(input string) ([]string, error) {
 			word.WriteRune(r)
 		case r == '\'' || r == '"':
 			quote, started = r, true
-		case unicode.IsSpace(r):
+		case r == ' ' || r == '\t' || r == '\n':
 			if started {
 				args = append(args, word.String())
 				word.Reset()

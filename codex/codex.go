@@ -52,6 +52,7 @@ var busyPoll = time.Second
 // daemon over one shared connection, dialed lazily on first use.
 type adapter struct {
 	sandbox       Sandbox
+	mode          string
 	connMu        sync.Mutex
 	sharedConn    *connection
 	users         int // in-flight operations, including concurrent admissions
@@ -174,14 +175,18 @@ func (a *adapter) resumeThreads(ctx context.Context, conn *connection) error {
 		if s.registerThread(conn, id) == nil {
 			continue
 		} // cleanup only needs archive, never resume
-		result, err := callThread(ctx, conn, "thread/resume", map[string]any{
+		params := map[string]any{
 			"threadId":              id,
 			"cwd":                   s.workdir,
 			"approvalPolicy":        "never",
 			"sandbox":               a.sandbox.native(),
 			"experimentalRawEvents": true,
 			"excludeTurns":          true,
-		})
+		}
+		if err := a.setCodingConfig(ctx, conn, params); err != nil {
+			return err
+		}
+		result, err := callThread(ctx, conn, "thread/resume", params)
 		if err != nil {
 			return fmt.Errorf("codex: resume thread %s: %w", id, err)
 		}
@@ -284,6 +289,9 @@ func (a *adapter) thread(ctx context.Context, method string, params map[string]a
 	defer a.use()()
 	conn, err := a.conn(ctx)
 	if err != nil {
+		return "", err
+	}
+	if err := a.setCodingConfig(ctx, conn, params); err != nil {
 		return "", err
 	}
 	result, err := callThread(ctx, conn, method, params)
@@ -441,13 +449,17 @@ func (a *adapter) ResumeSession(ctx context.Context, sessionID, model, effort, w
 	if err != nil {
 		return err
 	}
-	result, err := callThread(ctx, conn, "thread/resume", map[string]any{
+	params := map[string]any{
 		"threadId":              sessionID,
 		"cwd":                   workdir,
 		"approvalPolicy":        "never",
 		"sandbox":               a.sandbox.native(),
 		"experimentalRawEvents": true,
-	})
+	}
+	if err := a.setCodingConfig(ctx, conn, params); err != nil {
+		return err
+	}
+	result, err := callThread(ctx, conn, "thread/resume", params)
 	if err != nil {
 		return fmt.Errorf("codex: resume thread %s: %w", sessionID, err)
 	}

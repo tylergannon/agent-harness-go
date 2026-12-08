@@ -378,7 +378,11 @@ func execute(ctx context.Context, a retainedAdapter, s *session, fresh bool, nat
 	}
 	var mu sync.Mutex
 	enc := json.NewEncoder(f)
-	result, err = a.RunTurn(ctx, nid, record.Prompt, record.Schema, func(e harness.Event) error { mu.Lock(); defer mu.Unlock(); return enc.Encode(e) })
+	prompt := record.Prompt
+	if record.Mode == modePlan {
+		prompt = "Plan mode: inspect the project if needed and return a plan. Leave implementation for a later turn.\n\n" + prompt
+	}
+	result, err = a.RunTurn(ctx, nid, prompt, record.Schema, func(e harness.Event) error { mu.Lock(); defer mu.Unlock(); return enc.Encode(e) })
 	saveErr := a.SaveSession(context.WithoutCancel(ctx), nid, native)
 	var uncertain *harness.DeliveryUncertain
 	// A failed first turn may precede native conversation creation (agy and

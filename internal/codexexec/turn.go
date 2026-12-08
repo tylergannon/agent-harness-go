@@ -32,7 +32,7 @@ func (a *Adapter) commandArgs(schemaPath string) []string {
 			"--disable", "multi_agent", "--disable", "multi_agent_v2",
 			"--disable", "browser_use", "--disable", "browser_use_external", "--disable", "in_app_browser",
 			"--disable", "image_generation", "--disable", "skill_mcp_dependency_install",
-			"-c", "mcp_servers={}", "-c", "web_search=\"disabled\"")
+			"-c", "agents.enabled=false", "-c", "mcp_servers={}", "-c", "web_search=\"disabled\"")
 	}
 	if schemaPath != "" {
 		args = append(args, "--output-schema", schemaPath)
@@ -67,9 +67,6 @@ func (a *Adapter) run(ctx context.Context, prompt string, schema json.RawMessage
 		}
 	}
 	cmd := a.command(ctx, a.commandArgs(schemaPath)...)
-	if a.plan {
-		prompt = "Plan mode: inspect the project if needed and return a plan. Leave implementation for a later turn.\n\n" + prompt
-	}
 	cmd.Stdin = strings.NewReader(prompt)
 	stream := turnStream{adapter: a, emit: emit}
 	diagnostic := cappedDiagnostic{}
@@ -90,12 +87,12 @@ func (a *Adapter) run(ctx context.Context, prompt string, schema json.RawMessage
 	if waitErr != nil && diagnostic.Len() != 0 {
 		waitErr = fmt.Errorf("%w: %s", waitErr, bytes.TrimSpace(diagnostic.Bytes()))
 	}
-	if stream.err != nil || len(stream.line) != 0 || !stream.started || !stream.completed || !stream.hasAnswer || waitErr != nil {
+	if stream.err != nil || len(stream.line) != 0 || !stream.threadStarted || !stream.turnStarted || !stream.completed || !stream.hasAnswer || waitErr != nil {
 		err := errors.Join(ctx.Err(), waitErr, stream.err)
 		if err == nil {
 			err = errors.New("Codex exec did not return a complete JSONL answer and retained session")
 		}
-		return result, &harness.DeliveryUncertain{RequestID: a.session.NativeID, Accepted: stream.started, Err: fmt.Errorf("Codex exec protocol: %w", err)}
+		return result, &harness.DeliveryUncertain{RequestID: a.session.NativeID, Accepted: stream.turnStarted, Err: fmt.Errorf("Codex exec protocol: %w", err)}
 	}
 	after := a.session.rollout(false)
 	if after == nil || after.Size() == 0 || (before != nil && after.Size() == before.Size() && after.ModTime().Equal(before.ModTime())) {
@@ -122,13 +119,13 @@ func (b *cappedDiagnostic) Write(p []byte) (int, error) {
 }
 
 type turnStream struct {
-	adapter                       *Adapter
-	emit                          func(harness.Event) error
-	line                          []byte
-	started, completed, hasAnswer bool
-	answer, failure               string
-	usage                         harness.Usage
-	err                           error
+	adapter                                          *Adapter
+	emit                                             func(harness.Event) error
+	line                                             []byte
+	threadStarted, turnStarted, completed, hasAnswer bool
+	answer, failure                                  string
+	usage                                            harness.Usage
+	err                                              error
 }
 
 func (s *turnStream) Write(p []byte) (int, error) {
@@ -174,7 +171,7 @@ func (s *turnStream) event(line json.RawMessage) error {
 	session := s.adapter.session
 	switch event.Type {
 	case "thread.started":
-		if s.started || !nativeID.MatchString(event.ThreadID) || (session.NativeID != "" && session.NativeID != event.ThreadID) {
+		if s.threadStarted || !nativeID.MatchString(event.ThreadID) || (session.NativeID != "" && session.NativeID != event.ThreadID) {
 			return errors.New("Codex exec returned an unexpected thread identity")
 		}
 		session.NativeID = event.ThreadID
@@ -183,13 +180,18 @@ func (s *turnStream) event(line json.RawMessage) error {
 				return err
 			}
 		}
-		s.started = true
+		s.threadStarted = true
+	case "turn.started":
+		if !s.threadStarted || s.turnStarted {
+			return errors.New("Codex exec returned an unexpected turn start")
+		}
+		s.turnStarted = true
 	case "item.completed":
 		if event.Item.Type == "agent_message" && event.Item.Text != nil {
 			s.answer, s.hasAnswer = *event.Item.Text, true
 		}
 	case "turn.completed":
-		if !s.started || s.completed {
+		if !s.turnStarted || s.completed {
 			return errors.New("Codex exec returned an unexpected turn completion")
 		}
 		s.completed = true

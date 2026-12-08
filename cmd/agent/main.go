@@ -42,7 +42,8 @@ the next invocation. Pass one quoted prompt when starting or resuming.
 
 Start with --provider and --model.
 Resume with --resume SESSION and a new prompt. The recorded provider, model,
-working directory, effort, and permissions carry over.
+working directory, and effort carry over. Common-mode sessions also keep the
+last confirmed mode unless you pass --mode again.
 Close with --close SESSION and no prompt. Run records remain on disk.
 
 Put flags before the prompt. Use -- before a prompt that begins with a dash.
