@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -90,6 +91,31 @@ func TestRetryProviderRequestCanDisableDelayCap(t *testing.T) {
 	if result != "ok" || calls != 2 {
 		t.Fatalf("result=%q calls=%d, want ok and 2", result, calls)
 	}
+}
+
+func TestRetryProviderRequestUnparseableRetryAfterUsesExponentialBackoff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		started := time.Now()
+		var attempts []time.Duration
+		request := func() (string, error) {
+			attempts = append(attempts, time.Since(started))
+			if len(attempts) == 1 {
+				return "", providerError(http.StatusTooManyRequests, http.Header{"Retry-After": []string{"not-a-date"}})
+			}
+			return "ok", nil
+		}
+
+		result, err := RetryProviderRequest(context.Background(), request, ProviderRetryOptions{MaxRetries: 1})
+		if err != nil || result != "ok" {
+			t.Fatalf("result = %q, error = %v, want ok without error", result, err)
+		}
+		if len(attempts) != 2 {
+			t.Fatalf("attempts = %v, want one initial attempt and one retry", attempts)
+		}
+		if elapsed := attempts[1] - attempts[0]; elapsed < 375*time.Millisecond || elapsed > 500*time.Millisecond {
+			t.Fatalf("retry delay = %s, want 375ms to 500ms", elapsed)
+		}
+	})
 }
 
 func TestRetryProviderRequestAbortsRetryDelay(t *testing.T) {

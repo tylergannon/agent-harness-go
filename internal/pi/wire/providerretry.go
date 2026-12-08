@@ -143,9 +143,8 @@ func getRetryDelayMs(err ProviderStatusError, retryIndex int, maxRetryDelayMs *i
 			if when, parseErr := http.ParseTime(value); parseErr == nil {
 				return validateServerRetryDelayMs(float64(time.Until(when).Milliseconds()), maxRetryDelayMs, err.Error())
 			}
-			// A present but unparseable Retry-After is still server-dictated: pi's
-			// Date.parse yields NaN, which its sleep clamps to an immediate retry.
-			return validateServerRetryDelayMs(math.NaN(), maxRetryDelayMs, err.Error())
+			// An unparseable Retry-After falls through to the exponential backoff
+			// below (upstream 0.99.2), rather than retrying immediately.
 		}
 	}
 	exponentialDelay := math.Min(0.5*math.Pow(2, float64(retryIndex)), 8) * 1000
