@@ -159,6 +159,10 @@ printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":10,"cached_input
 	}
 	home = t.TempDir()
 	t.Setenv("CODEX_HOME", home)
+	_, _, err = fresh("--harness-args", "resume "+native, "protocol")
+	if err == nil || !strings.Contains(err.Error(), "conflicts with Agent Harness session routing") {
+		t.Fatalf("native selection override: %v", err)
+	}
 	_, _, err = fresh("--harness-args", "--help", "protocol")
 	if err == nil || !strings.Contains(err.Error(), "stdout contained a non-protocol line") {
 		t.Fatalf("invalid native answer protocol: %v", err)

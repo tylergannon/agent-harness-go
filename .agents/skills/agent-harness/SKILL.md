@@ -13,15 +13,20 @@ effort suffix. Codex, Claude Code, and Antigravity use their authenticated
 native CLIs. Pi reads `DIFFUSION_API_KEY`.
 
 ```sh
-agent --provider codex --model gpt-6-luna --workdir /path/to/project 'Explain the entry point.'
-agent --resume SESSION_ID --output-schema '{"type":"string"}' 'Summarize the previous answer.'
+agent --provider codex-exec --model gpt-6-luna --workdir /path/to/project --mode plan 'Plan a change to the entry point.'
+agent --resume SESSION_ID --mode run --output-schema '{"type":"string"}' 'Apply the plan and summarize the result.'
 agent --close SESSION_ID
 ```
 
 Put flags before the single quoted prompt. Start in the intended worktree
-and use the narrowest provider permissions that cover the task. Codex starts
-read-only. Pi starts with tools disabled. Antigravity uses its configured
-native policy when overrides are omitted. See `agent --help` for controls.
+and pass `--mode run` for coding or `--mode plan` to inspect and plan with
+writes prevented. The last confirmed mode carries over on resume. Pass
+`--mode` on a resume to switch modes in the same native session.
+
+During qualification, `codex-exec` explicitly selects direct Codex.
+`codex-app-server` selects the shared app-server. Use `--harness-args` only
+on a new direct Codex or Antigravity run. The saved arguments carry over and
+that session can only run. Legacy sessions retain their saved permissions.
 
 Read the answer from stdout and the session ID, run paths, and continuation
 command from stderr. Keep the printed continuation command when another turn

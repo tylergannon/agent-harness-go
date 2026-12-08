@@ -32,8 +32,14 @@ type session struct {
 	Home                   string
 }
 
-func New(plan bool, args []string) *Adapter {
-	return &Adapter{plan: plan, args: args}
+func New(plan bool, args []string) (*Adapter, error) {
+	for _, arg := range args {
+		switch arg {
+		case "--", "resume", "fork", "review":
+			return nil, fmt.Errorf("Codex exec argument %q conflicts with Agent Harness session routing; use --flag=value when passing it as an option value", arg)
+		}
+	}
+	return &Adapter{plan: plan, args: args}, nil
 }
 
 func (a *Adapter) CreateSession(ctx context.Context, model, effort, workdir string) (string, error) {

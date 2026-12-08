@@ -39,7 +39,7 @@ func (s session) adapter(dir, mode string) (retainedAdapter, error) {
 	}
 	switch transport {
 	case "codex-exec":
-		return codexexec.New(mode == modePlan, s.HarnessArgs), nil
+		return codexexec.New(mode == modePlan, s.HarnessArgs)
 	case "codex", "codex-app-server":
 		if mode != "" {
 			a, err = codex.NewForMode(mode)
