@@ -44,10 +44,8 @@ jobs:
           go test ./...
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git config credential.helper ''
-          gh auth setup-git
           git add -- "$file"
           git commit -m 'chore: refresh Pi model limits'
           # No force: if main moved, the next run starts from its latest head.
-          git push origin HEAD:refs/heads/main
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:refs/heads/main
           echo "Updated Pi fallback catalog in $(git rev-parse --short HEAD)." >> "$GITHUB_STEP_SUMMARY"
