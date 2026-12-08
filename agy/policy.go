@@ -69,7 +69,8 @@ func (a *adapter) policyArgs() ([]string, func(), error) {
 
 	// Antigravity persists the main agent's tool inventory at conversation
 	// creation. Use the same coding inventory for both modes, and deny its
-	// mutation paths through session settings each time plan runs.
+	// mutation paths through session settings each time plan runs. The finish
+	// tool is required for --json-schema results on fresh and resumed turns.
 	root, err := os.MkdirTemp("", "agent-harness-agy-")
 	if err != nil {
 		return nil, nil, err
@@ -83,7 +84,7 @@ name: %s
 description: Work on the project and report the outcome
 mainAgent: true
 subagent: false
-tools: [read_file, list_dir, find_by_name, grep_search, run_command, write_file, edit_file]
+tools: [read_file, list_dir, find_by_name, grep_search, run_command, write_file, edit_file, finish]
 inheritMcp: false
 inheritCustomizations: false
 ---

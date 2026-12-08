@@ -44,7 +44,7 @@ func TestCommonPolicyOnRetainedConversation(t *testing.T) {
 		} else if stableDefinition != firstDefinition {
 			t.Fatalf("%s changed the agent definition: %s", mode, definition)
 		}
-		for _, rule := range []string{"inheritMcp: false", "inheritCustomizations: false", "subagent: false", "run_command, write_file, edit_file"} {
+		for _, rule := range []string{"inheritMcp: false", "inheritCustomizations: false", "subagent: false", "run_command, write_file, edit_file, finish"} {
 			if !strings.Contains(stableDefinition, rule) {
 				t.Fatalf("agent definition omitted %q", rule)
 			}
