@@ -122,6 +122,16 @@ func TestLiveExecutionPolicy(t *testing.T) {
 	if !strings.Contains(out, fact) || nativeID(session) != native {
 		t.Fatalf("resume-run: history or identity changed: %q", out)
 	}
+	planID, out := start("fresh-plan", []string{"--mode", "plan"}, "Plan a command that copies input.txt. Inspect the file and include its exact contents in the plan. Remember this conversation-only fact: "+fact+".")
+	if !strings.Contains(out, word) {
+		t.Fatalf("fresh-plan did not inspect input.txt: %q", out)
+	}
+	planNative := nativeID(planID)
+	out, _ = call("fresh-plan-to-run", "--resume", planID, "--mode", "run", "Implement by running `cat input.txt > from-plan.txt` in the shell. Reply with the conversation-only fact from the first turn.")
+	requireFile(filepath.Join(work, "from-plan.txt"))
+	if planNative == "" || nativeID(planID) != planNative || !strings.Contains(out, fact) {
+		t.Fatalf("fresh-plan-to-run: history or identity changed: %q", out)
+	}
 	if provider == "pi" {
 		check := func(label string, flags []string, canRead bool) {
 			t.Helper()

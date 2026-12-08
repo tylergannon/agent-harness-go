@@ -25,8 +25,10 @@ func NewWithPolicy(policy harness.ExecutionPolicy) (harness.Adapter, error) {
 }
 
 // policyArgs avoids native settings that can silently enable a sandbox or
-// choose a different execution mode. Restricted invocations select a private
-// agent definition so the model only receives the native inspection tools.
+// choose a different execution mode. An explicit tool restriction selects a
+// private read-only agent. Plan on a normally equipped conversation uses
+// native permission rules because agy persists the main agent's tool set at
+// conversation creation and does not replace it when resuming.
 func (a *adapter) policyArgs() ([]string, func(), error) {
 	if a.config.execution == nil {
 		return nil, func() {}, nil
@@ -36,6 +38,7 @@ func (a *adapter) policyArgs() ([]string, func(), error) {
 		"allowNonWorkspaceAccess": true, "disableSlashCommands": true,
 	}
 	if a.config.execution.EffectiveTools() == harness.ToolsReadOnly {
+		settings["toolPermission"] = "strict"
 		settings["permissions"] = map[string][]string{"deny": {
 			"write_file(*)", "command(*)", "unsandboxed(*)", "mcp(*)", "execute_url(*)", "read_url(*)",
 		}}
@@ -47,6 +50,9 @@ func (a *adapter) policyArgs() ([]string, func(), error) {
 	args := []string{"--settings", string(data)}
 	if a.config.execution.EffectiveTools() == harness.ToolsDefault {
 		return append(args, "--dangerously-skip-permissions"), func() {}, nil
+	}
+	if a.config.execution.Tools == harness.ToolsDefault {
+		return args, func() {}, nil
 	}
 	root, err := os.MkdirTemp("", "agent-harness-agy-")
 	if err != nil {
