@@ -62,3 +62,12 @@ available. To rebuild an existing tag, use
 `gh workflow run release.yml --ref vMAJOR.MINOR.PATCH`. Publication preserves
 already uploaded archive bytes and keeps the cask at the newest published
 version. Set `-f publish=false` for qualification without publication.
+
+## Refresh the Pi model catalog
+
+The daily [catalog workflow](.github/workflows/refresh-pi-catalog.yml) runs
+`go generate ./pi` with the catalog environment's Diffusion credential.
+It leaves Git unchanged if the data is current. Otherwise it tests and
+commits only `pi/diffusion_models_gen.go`. It does not create model-review
+PRs or tag binary releases. Invalid input and failing tests leave main
+unchanged.
