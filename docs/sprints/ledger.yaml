@@ -1,6 +1,6 @@
 sprints:
   - id: SPRINT-0001
     title: Unify Agent Harness CLI configuration
-    status: planned
+    status: in_progress
     created: "2026-12-08T21:17:54+00:00"
-    updated: "2026-12-08T21:17:54+00:00"
+    updated: "2026-12-08T21:31:23+00:00"
