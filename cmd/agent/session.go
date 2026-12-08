@@ -25,6 +25,7 @@ import (
 type session struct {
 	ID, Provider, Model, Effort, Workdir string
 	Policy                               permissions
+	Execution                            *harness.ExecutionPolicy `json:",omitempty"`
 	PendingRun                           string
 	Closing, Closed                      bool
 	ReleaseUnconfirmed                   bool `json:",omitempty"`
@@ -32,7 +33,8 @@ type session struct {
 
 type runRecord struct {
 	Session, Prompt string
-	Schema          json.RawMessage `json:",omitempty"`
+	Execution       *harness.ExecutionPolicy `json:",omitempty"`
+	Schema          json.RawMessage          `json:",omitempty"`
 	Started         time.Time
 	Finished        *time.Time          `json:",omitempty"`
 	Result          *harness.TurnResult `json:",omitempty"`
@@ -88,21 +90,38 @@ func operate(ctx context.Context, o options, prompt string, out, diag io.Writer)
 	meta := filepath.Join(dir, "session.json")
 	var a retainedAdapter
 	var err error
-	if fresh {
-		a, err = s.adapter(dir)
-		if err != nil {
-			return err
-		}
-	}
-	for name := range o.set {
-		prefix, _, hasPrefix := strings.Cut(name, "-")
-		if hasPrefix && (prefix == "codex" || prefix == "claude" || prefix == "pi" || prefix == "agy") {
+	var turnPolicy *harness.ExecutionPolicy
+	legacy := false
+	for _, name := range legacyFlags {
+		if o.set[name] {
+			legacy = true
+			prefix, _, _ := strings.Cut(name, "-")
 			if !fresh {
 				return fmt.Errorf("--%s applies to new sessions; resume retains the saved permissions", name)
 			}
 			if prefix != s.Provider {
 				return fmt.Errorf("--%s requires --provider %s", name, prefix)
 			}
+		}
+	}
+	if legacy && (o.set["mode"] || o.set["sandbox"] || o.set["tools"]) {
+		return errors.New("legacy provider flags cannot be combined with --mode, --sandbox, or --tools")
+	}
+	if !fresh && (o.set["sandbox"] || o.set["tools"]) {
+		return errors.New("--sandbox and --tools apply to new sessions; resume retains the saved limits")
+	}
+	if fresh {
+		if !legacy {
+			policy, err := (harness.ExecutionPolicy{Mode: harness.Mode(o.mode), Sandbox: harness.Sandbox(o.sandbox), Tools: harness.Tools(o.tools)}).Resolve()
+			if err != nil {
+				return err
+			}
+			s.Execution = &policy
+			s.Policy = permissions{}
+		}
+		a, err = s.adapter(dir)
+		if err != nil {
+			return err
 		}
 	}
 	if fresh {
@@ -132,10 +151,27 @@ func operate(ctx context.Context, o options, prompt string, out, diag io.Writer)
 		}
 	}
 	if !fresh {
-		a, err = s.adapter(dir)
+		configured := s
+		if o.set["mode"] {
+			if s.Execution == nil {
+				return errors.New("--mode requires a session created with the unified execution policy")
+			}
+			policy := *s.Execution
+			policy.Mode = harness.Mode(o.mode)
+			resolved, err := policy.Resolve()
+			if err != nil {
+				return err
+			}
+			configured.Execution = &resolved
+		}
+		turnPolicy = configured.Execution
+		a, err = configured.adapter(dir)
 		if err != nil {
 			return err
 		}
+	}
+	if fresh {
+		turnPolicy = s.Execution
 	}
 	native := filepath.Join(dir, "native.json")
 	if o.closeID != "" {
@@ -184,11 +220,14 @@ func operate(ctx context.Context, o options, prompt string, out, diag io.Writer)
 	if _, err = fmt.Fprintf(diag, "Session: %s\nState: %s\n", s.ID, dir); err != nil {
 		return err
 	}
+	if legacy {
+		fmt.Fprintln(diag, "Provider-specific permission flags are deprecated. Use --mode, --sandbox, or --tools for new sessions.")
+	}
 	var schema json.RawMessage
 	if o.schema != "" {
 		schema = json.RawMessage(o.schema)
 	}
-	result, err := runTurn(ctx, a, &s, fresh, o.root, meta, native, prompt, schema, diag)
+	result, err := runTurn(ctx, a, &s, fresh, o.root, meta, native, prompt, schema, turnPolicy, diag)
 	turnCompleted = err == nil
 	if s.PendingRun == "" && !s.Closed {
 		defer func() { fmt.Fprintln(diag, continuationCommand(o, id)) }()
@@ -234,14 +273,14 @@ func continuationCommand(o options, id string) string {
 	return fmt.Sprintf("To continue this session, run: %s%s --resume %s \"Your next prompt\"", name, rootFlag, id)
 }
 
-func runTurn(ctx context.Context, a retainedAdapter, s *session, fresh bool, root, meta, native, prompt string, schema json.RawMessage, diag io.Writer) (harness.TurnResult, error) {
+func runTurn(ctx context.Context, a retainedAdapter, s *session, fresh bool, root, meta, native, prompt string, schema json.RawMessage, policy *harness.ExecutionPolicy, diag io.Writer) (harness.TurnResult, error) {
 	var err error
 	runID := newID("run_")
 	runDir := filepath.Join(root, "runs", runID)
 	if err = os.MkdirAll(runDir, 0700); err != nil {
 		return harness.TurnResult{}, err
 	}
-	record := runRecord{Session: s.ID, Prompt: prompt, Started: time.Now().UTC()}
+	record := runRecord{Session: s.ID, Prompt: prompt, Execution: policy, Started: time.Now().UTC()}
 	record.Schema = schema
 	runPath := filepath.Join(runDir, "run.json")
 	if err = checkpoint.Write(runPath, record); err != nil {
@@ -271,6 +310,9 @@ func runTurn(ctx context.Context, a retainedAdapter, s *session, fresh bool, roo
 	}
 	if usable {
 		s.PendingRun = ""
+		if turnErr == nil || errors.Is(turnErr, harness.ErrInvalidOutput) {
+			s.Execution = policy
+		}
 		if err = checkpoint.Write(meta, s); err != nil {
 			return result, errors.Join(turnErr, err)
 		}

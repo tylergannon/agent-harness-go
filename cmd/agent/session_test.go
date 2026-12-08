@@ -133,6 +133,23 @@ printf '%s\n' '{"event":"result","result":{"conversation_id":"native-42","status
 	}
 }
 
+func TestHelpShowsOnlyUnifiedExecutionFlags(t *testing.T) {
+	var out, diag bytes.Buffer
+	if err := command(t.Context(), []string{"--help"}, &out, &diag); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range legacyFlags {
+		if strings.Contains(out.String(), "--"+name) {
+			t.Errorf("help exposes legacy flag --%s", name)
+		}
+	}
+	for _, flag := range []string{"--mode", "--sandbox", "--tools"} {
+		if !strings.Contains(out.String(), flag) {
+			t.Errorf("help is missing %s", flag)
+		}
+	}
+}
+
 func TestStateRootAndInvalidFlags(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -171,7 +188,7 @@ func TestValidatedAnswerSurvivesDetachFailure(t *testing.T) {
 	var diag bytes.Buffer
 	s := session{ID: newID("session_")}
 	meta := filepath.Join(root, "session.json")
-	result, err := runTurn(t.Context(), detachFailure{}, &s, false, root, meta, "native.json", "answer", nil, &diag)
+	result, err := runTurn(t.Context(), detachFailure{}, &s, false, root, meta, "native.json", "answer", nil, nil, &diag)
 	if err != nil || string(result.Output) != `"accepted"` || s.PendingRun != "" || !strings.Contains(diag.String(), "detach unconfirmed") {
 		t.Fatalf("%s %v %s", result.Output, err, &diag)
 	}

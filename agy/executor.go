@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 
+	"github.com/tylergannon/agent-harness"
 	"github.com/tylergannon/agent-harness/internal/checkpoint"
 )
 
 type savedSession struct {
-	Permissions                                *Permissions `json:",omitempty"`
+	Execution                                  *harness.ExecutionPolicy `json:",omitempty"`
+	Permissions                                *Permissions             `json:",omitempty"`
 	ID, Model, Effort, Workdir, ConversationID string
 }
 
@@ -20,7 +22,7 @@ func (a *adapter) SaveSession(_ context.Context, id, path string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return checkpoint.Write(path, savedSession{&a.config.permissions, id, s.model, s.effort, s.workdir, s.conversationID})
+	return checkpoint.Write(path, savedSession{a.config.execution, &a.config.permissions, id, s.model, s.effort, s.workdir, s.conversationID})
 }
 
 // LoadSession rebuilds local routing without replaying a native prompt.
@@ -29,7 +31,7 @@ func (a *adapter) LoadSession(_ context.Context, path string, closing bool) (str
 	if err := checkpoint.Read(path, &saved); err != nil {
 		return "", err
 	}
-	if !closing && saved.Permissions != nil && (*saved.Permissions != a.config.permissions) {
+	if !closing && (!harness.SameLimits(saved.Execution, a.config.execution) || (saved.Permissions != nil && *saved.Permissions != a.config.permissions)) {
 		return "", errors.New("agy: session permissions differ from saved checkpoint")
 	}
 	a.mu.Lock()

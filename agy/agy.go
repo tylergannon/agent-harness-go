@@ -39,6 +39,7 @@ type Permissions struct {
 }
 type config struct {
 	permissions Permissions
+	execution   *harness.ExecutionPolicy
 	binary      string
 	baseArgs    []string
 	env         []string
@@ -281,8 +282,17 @@ func (s *session) takeSteer() string {
 }
 
 func (a *adapter) runOnce(ctx context.Context, s *session, request runRequest) (nativeResult, *activeTurn, error) {
+	policyArgs, cleanup, err := a.policyArgs()
+	if err != nil {
+		return nativeResult{}, nil, fmt.Errorf("agy: configure execution policy: %w", err)
+	}
+	defer cleanup()
+	if a.config.execution != nil && a.config.execution.Mode == harness.ModePlan {
+		request.prompt = "Plan mode: inspect the project if needed, then return a plan in your final response. Leave implementation for a later turn.\n\n" + request.prompt
+	}
 	args := append([]string(nil), a.config.baseArgs...)
 	args = append(args, "-p", request.prompt, "--output-format", "stream-json", "--add-dir", request.workdir)
+	args = append(args, policyArgs...)
 	if mode := a.config.permissions.Mode; mode != "" {
 		args = append(args, "--mode", mode)
 	}

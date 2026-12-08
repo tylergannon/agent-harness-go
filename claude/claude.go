@@ -31,6 +31,7 @@ const autoCompactWindow = "256000"
 
 // adapter runs Claude Code sessions.
 type adapter struct {
+	policy            *harness.ExecutionPolicy
 	permissionMode    claudeagent.PermissionMode
 	userConfiguration bool
 	textOnly          bool
@@ -92,6 +93,19 @@ func New(mode claudeagent.PermissionMode, options ...Option) harness.Adapter {
 		option(a)
 	}
 	return a
+}
+
+// NewWithPolicy selects Claude's sandbox, tools and permission mode through
+// the common execution policy.
+func NewWithPolicy(policy harness.ExecutionPolicy) (harness.Adapter, error) {
+	policy, err := policy.Resolve()
+	if err != nil {
+		return nil, err
+	}
+	if policy.Sandbox != harness.SandboxNone {
+		return nil, fmt.Errorf("%w: Claude's shell sandbox cannot enforce %q across file tools", harness.ErrUnsupportedPolicy, policy.Sandbox)
+	}
+	return &adapter{policy: &policy, permissionMode: claudeagent.PermissionModeBypassAll, sessions: make(map[string]*session)}, nil
 }
 
 // settingSources are the settings a session loads when it is not asking for
@@ -168,12 +182,20 @@ func (a *adapter) RunTurn(ctx context.Context, sessionID, prompt string, schema 
 
 	nativeErrors := make(chan error, 1)
 	project := newProjector(sessionID, s.model, onEvent)
+	permissionMode := a.permissionMode
+	effectiveTools := harness.ToolsDefault
+	if a.policy != nil {
+		effectiveTools = a.policy.EffectiveTools()
+		if a.policy.Mode == harness.ModePlan {
+			permissionMode = "plan"
+		}
+	}
 	options := []claudeagent.Option{
 		claudeagent.WithCwd(s.workdir),
 		claudeagent.WithModel(s.model),
 		claudeagent.WithIncludePartialMessages(true),
-		claudeagent.WithPermissionMode(a.permissionMode),
-		claudeagent.WithAllowDangerouslySkipPermissions(a.permissionMode == claudeagent.PermissionModeBypassAll),
+		claudeagent.WithPermissionMode(permissionMode),
+		claudeagent.WithAllowDangerouslySkipPermissions(permissionMode == claudeagent.PermissionModeBypassAll),
 		claudeagent.WithEnv(map[string]string{"CLAUDE_CODE_AUTO_COMPACT_WINDOW": autoCompactWindow}),
 		claudeagent.WithRawMessageObserver(func(raw json.RawMessage) error {
 			project.observe(raw)
@@ -190,7 +212,18 @@ func (a *adapter) RunTurn(ctx context.Context, sessionID, prompt string, schema 
 	}
 	extra := map[string]*string{}
 	if !a.userConfiguration || a.textOnly {
-		options = append(options, isolate(extra, a.textOnly)...)
+		options = append(options, isolate(extra, a.textOnly || effectiveTools != harness.ToolsDefault)...)
+	}
+	if a.policy != nil {
+		settings := `{"sandbox":{"enabled":false}}`
+		if effectiveTools != harness.ToolsDefault {
+			settings = `{"sandbox":{"enabled":false},"disableAllHooks":true}`
+		}
+		extra["settings"] = &settings
+	}
+	if effectiveTools == harness.ToolsReadOnly {
+		readTools := "Read,Glob,Grep"
+		extra["tools"] = &readTools
 	}
 	nativeSchema, err := completionSchema(schema)
 	if err != nil {

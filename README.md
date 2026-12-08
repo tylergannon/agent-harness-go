@@ -50,7 +50,7 @@ The final text or validated JSON goes to stdout. Stderr includes the session
 ID, the session and run paths, and a continuation command for POSIX shells or
 PowerShell. Paste that command with your next prompt to resume.
 Each invocation restores the native conversation, workspace, exact model,
-effort and permissions. Set `--timeout` to bound the operation (default 20
+effort and execution policy. Set `--timeout` to bound the operation (default 20
 minutes). Interrupting the process requests cancellation of the native turn. The turn
 owner holds the session lock through cleanup and also cancels work if the
 foreground CLI disappears.
@@ -71,15 +71,35 @@ After an abrupt exit, inspect the run records before closing the session. If
 the turn owner died before checkpointing its outcome or native handle, close
 seals the local record and reports that native release is unconfirmed.
 
-| Provider | Initial selection and permissions |
-| --- | --- |
-| `codex` | `--model` takes a Codex model ID. `--codex-sandbox` defaults to `read-only` and also accepts `workspace-write` and `danger-full-access`. |
-| `claude` | Use a Claude model ID. `--claude-permission` selects the native permission mode (default `default`). `--claude-text-only` disables tools. |
-| `pi` | Use a Diffusion Router model ID, e.g. `diffusion/deepseek-4.1-flash`, and set `DIFFUSION_API_KEY`. `--pi-tools` accepts `none` (CLI default), `default` for Pi's normal tools, or a list such as `read,grep`. Pi has no separate effort setting. |
-| `agy` | Use an ID reported by `agy models`. `--agy-mode`, `--agy-sandbox` and `--agy-skip-tool-approval` select independent native controls. Omitted flags use Antigravity’s configured policies. |
+### Execution policy
+
+New sessions default to `--mode run --sandbox none --tools default`. They use
+normal coding tools to read, edit, and run commands with the launching user's
+access and without interactive tool approvals. Managed provider policies and
+host permissions still apply.
+
+| Flag | Values | Behavior |
+| --- | --- | --- |
+| `--mode` | `run`, `plan` | Run performs the requested work. Plan inspects the project and reports a plan with implementation tools restricted. |
+| `--sandbox` | `none`, `read-only`, `workspace-write` | Sets the filesystem sandbox for a new session. Codex supports all three. The other adapters currently support `none`. |
+| `--tools` | `default`, `read-only`, `none` | Use normal coding tools, inspection tools, or a text or structured response without tools. `none` is currently supported by Claude Code and Pi. |
+
+Unsupported policy values return an error. A resume carries over the session's
+mode, sandbox, and tools. Pass `--mode` on resume to change the mode on the
+same native conversation. Plan mode further limits the saved tool selection.
+Sessions recorded by earlier versions retain their native settings. The
+previous provider-specific flags still work and are deprecated.
+
+```sh
+agent --provider pi --model diffusion/deepseek-4.1-flash --mode plan 'Plan the change.'
+agent --resume SESSION_ID 'Refine the plan.'
+agent --resume SESSION_ID --mode run 'Implement the plan.'
+```
 
 Set `--effort` when the provider accepts a separate reasoning level. When an
 Antigravity model ID already includes the level, pass that exact ID by itself.
+Use `agy models` for Antigravity IDs and a Diffusion Router ID for Pi. Pi uses
+the model's reasoning defaults.
 
 ## Use the Go library
 
@@ -88,8 +108,10 @@ go get github.com/tylergannon/agent-harness
 ```
 
 Each provider implements `harness.Adapter` and owns its native session,
-cancellation, events, and result validation. Go callers choose their session
-checkpoint locations. The module works independently of Gimbal.
+cancellation, events, and result validation. Use `providers.New` for the
+same `harness.ExecutionPolicy` as the CLI. `providers.Options{}` selects the
+open defaults. Go callers choose their session checkpoint locations. The
+module works independently of Gimbal.
 
 ```go
 import (
@@ -100,11 +122,14 @@ import (
     "time"
 
     "github.com/tylergannon/agent-harness"
-    "github.com/tylergannon/agent-harness/codex"
+    "github.com/tylergannon/agent-harness/providers"
 )
 
-func ask(ctx context.Context, model, directory, prompt string) (text string, err error) {
-    agent := codex.New(codex.ReadOnly)
+func ask(ctx context.Context, provider, model, directory, prompt string) (text string, err error) {
+    agent, err := providers.New(provider, providers.Options{
+        Execution: harness.ExecutionPolicy{Mode: harness.ModePlan},
+    })
+    if err != nil { return "", err }
     session, err := agent.CreateSession(ctx, model, "", directory)
     if err != nil { return "", err }
     defer func() {
@@ -128,7 +153,9 @@ Cancel the turn context to interrupt work. A successful steer reports whether
 it reached the active turn. Fork creates an independent conversation on providers
 that support it.
 
-| Provider | Execution permissions and lifecycle |
+The original native constructors remain available to their Go callers.
+
+| Provider | Native constructor and lifecycle |
 | --- | --- |
 | `codex` | Choose `ReadOnly`, `WorkspaceWrite`, or `FullAccess`. Starts or reuses the shared daemon and reconciles interrupted connections with native history. Closing a session archives its thread. |
 | `claude` | Pass a native Claude permission mode, such as `"default"` or `"acceptEdits"`. The optional `TextOnly()` disables tools. Continues a native conversation across turns and supports forking. |

@@ -327,12 +327,13 @@ func nativeAnswer(turn nativeTurn) (answer string, final bool) {
 			Text  string `json:"text"`
 			Phase string `json:"phase"`
 		}
-		if json.Unmarshal(raw, &item) != nil || item.Type != "agentMessage" {
+		if json.Unmarshal(raw, &item) != nil || !isAnswerItem(item.Type) {
 			continue
 		}
-		if item.Phase == "final_answer" || !final {
+		isFinal := item.Type == "plan" || item.Phase == "final_answer"
+		if isFinal || !final {
 			answer = item.Text
-			final = item.Phase == "final_answer"
+			final = isFinal
 		}
 	}
 	return answer, final
