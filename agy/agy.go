@@ -39,6 +39,8 @@ type Permissions struct {
 }
 type config struct {
 	permissions Permissions
+	mode        string
+	extraArgs   []string
 	binary      string
 	baseArgs    []string
 	env         []string
@@ -281,6 +283,11 @@ func (s *session) takeSteer() string {
 }
 
 func (a *adapter) runOnce(ctx context.Context, s *session, request runRequest) (nativeResult, *activeTurn, error) {
+	policy, cleanup, err := a.policyArgs()
+	if err != nil {
+		return nativeResult{}, nil, fmt.Errorf("agy: configure %s mode: %w", a.config.mode, err)
+	}
+	defer cleanup()
 	args := append([]string(nil), a.config.baseArgs...)
 	args = append(args, "-p", request.prompt, "--output-format", "stream-json", "--add-dir", request.workdir)
 	if mode := a.config.permissions.Mode; mode != "" {
@@ -312,6 +319,8 @@ func (a *adapter) runOnce(ctx context.Context, s *session, request runRequest) (
 		backstop = max(time.Until(deadline)+30*time.Second, time.Second)
 	}
 	args = append(args, "--print-timeout", backstop.String())
+	args = append(args, policy...)
+	args = append(args, a.config.extraArgs...)
 
 	command := exec.Command(a.config.binary, args...)
 	configureProcess(command)
