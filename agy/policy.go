@@ -38,10 +38,11 @@ func (a *adapter) policyArgs() ([]string, func(), error) {
 		"allowNonWorkspaceAccess": true, "disableSlashCommands": true,
 	}
 	if a.config.execution.EffectiveTools() == harness.ToolsReadOnly {
-		settings["toolPermission"] = "strict"
-		settings["permissions"] = map[string][]string{"deny": {
-			"write_file(*)", "command(*)", "unsandboxed(*)", "mcp(*)", "execute_url(*)", "read_url(*)",
-		}}
+		settings["toolPermission"] = "request-review"
+		settings["permissions"] = map[string][]string{
+			"allow": {"read_file(*)"},
+			"deny":  {"write_file(*)", "command(*)", "unsandboxed(*)", "mcp(*)", "execute_url(*)", "read_url(*)"},
+		}
 	}
 	data, err := json.Marshal(settings)
 	if err != nil {

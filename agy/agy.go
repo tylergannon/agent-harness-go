@@ -159,6 +159,9 @@ func (a *adapter) RunTurn(ctx context.Context, sessionID, prompt string, schema 
 		return harness.TurnResult{}, err
 	}
 	if len(schema) == 0 {
+		if a.config.execution != nil && a.config.execution.Mode == harness.ModePlan && strings.TrimSpace(result.response) == "" {
+			return harness.TurnResult{}, errors.New("agy: the turn completed without a plan answer")
+		}
 		out, err := json.Marshal(result.response)
 		return harness.TurnResult{Output: out}, err
 	}
