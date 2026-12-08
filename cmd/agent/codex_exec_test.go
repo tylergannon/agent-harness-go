@@ -63,7 +63,7 @@ printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":10,"cached_input
 		err := command(ctx, append([]string{"--state-dir", root}, args...), &answer, &diagnostic)
 		return answer.String(), diagnostic.String(), err
 	}
-	start := []string{"--provider", "codex-exec", "--model", "test-model", "--workdir", t.TempDir()}
+	start := []string{"--provider", "codex", "--model", "test-model", "--workdir", t.TempDir()}
 	fresh := func(extra ...string) (string, string, error) {
 		answer, diagnostic, err := call(t.Context(), append(slices.Clone(start), extra...)...)
 		id := strings.TrimPrefix(strings.SplitN(diagnostic, "\n", 2)[0], "Session: ")
@@ -166,6 +166,54 @@ printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":10,"cached_input
 	_, _, err = fresh("--harness-args", "--help", "protocol")
 	if err == nil || !strings.Contains(err.Error(), "stdout contained a non-protocol line") {
 		t.Fatalf("invalid native answer protocol: %v", err)
+	}
+}
+
+func TestFreshDefaultAndLegacyRouting(t *testing.T) {
+	for provider, transport := range map[string]string{
+		"codex": "codex-exec", "codex-app-server": "codex-app-server",
+		"claude": "claude", "pi": "pi", "agy": "agy",
+	} {
+		s := session{Provider: provider}
+		if err := s.configureFresh(options{}); err != nil || s.Transport != transport || s.Mode != modeRun {
+			t.Errorf("%s routing %+v, %v", provider, s, err)
+		}
+	}
+	legacy := session{Provider: "codex", Policy: permissions{CodexSandbox: "read-only"}}
+	if err := legacy.configureFresh(options{set: map[string]bool{"codex-sandbox": true}}); err != nil ||
+		legacy.Transport != "codex-app-server" || legacy.Mode != "" {
+		t.Fatalf("legacy Codex routing %+v, %v", legacy, err)
+	}
+	if _, err := legacy.modeForTurn(options{mode: modeRun, set: map[string]bool{"mode": true}}); err == nil {
+		t.Fatal("accepted a mode switch on the legacy path")
+	}
+}
+
+func TestCommonControlsRejectIncompatibleArgumentsBeforeDispatch(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "state")
+	for _, tc := range []struct {
+		provider string
+		flags    []string
+		want     string
+	}{
+		{"codex-app-server", []string{"--harness-args", "--help"}, "use --provider codex"},
+		{"claude", []string{"--harness-args", "--help"}, "not supported"},
+		{"pi", []string{"--harness-args", "--help"}, "not supported"},
+		{"agy", []string{"--mode", "plan", "--harness-args", "--help"}, "only in run mode"},
+		{"codex", []string{"--mode", "plan", "--codex-sandbox", "read-only"}, "cannot be combined"},
+		{"codex", []string{"--harness-args", `-c 'open`}, "unclosed quote"},
+		{"pi", []string{"--mode", "invalid"}, "choose run or plan"},
+	} {
+		args := []string{"--state-dir", root, "--provider", tc.provider, "--model", "test"}
+		args = append(args, tc.flags...)
+		var answer, diagnostic bytes.Buffer
+		err := command(t.Context(), append(args, "test prompt"), &answer, &diagnostic)
+		if err == nil || !strings.Contains(err.Error(), tc.want) || answer.Len() != 0 || diagnostic.Len() != 0 {
+			t.Errorf("%s %v returned %v, stdout %q, stderr %q", tc.provider, tc.flags, err, &answer, &diagnostic)
+		}
+	}
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
+		t.Fatalf("rejected control created retained state: %v", err)
 	}
 }
 

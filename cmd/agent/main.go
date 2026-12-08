@@ -40,10 +40,9 @@ the next invocation. Pass one quoted prompt when starting or resuming.
   agent --resume SESSION [flags] PROMPT
   agent --close SESSION [--state-dir DIR] [--timeout DURATION]
 
-Start with --provider and --model. Add --mode run for unattended coding or
---mode plan for inspection with workspace writes denied.
-Use codex-exec to try direct Codex or codex-app-server to select app-server.
-The existing codex route still uses app-server unless you pass --harness-args.
+Start with --provider and --model. New sessions default to run mode for
+unattended coding. Use --mode plan for inspection with writes prevented.
+Select codex for direct execution or codex-app-server for the shared daemon.
 Resume with --resume SESSION and a new prompt. The recorded provider, model,
 working directory, and effort carry over. Common-mode sessions also keep the
 last confirmed mode unless you pass --mode again. Legacy sessions keep their
@@ -58,9 +57,9 @@ Paste the continuation command from stderr to start the next turn.
 
 Codex, Claude Code, and Antigravity need their installed, authenticated CLIs.
 Pi uses DIFFUSION_API_KEY and runs in this process.`,
-		Example: `  agent --provider codex-exec --model gpt-6-luna --workdir ./project --mode plan 'Find the entry point.'
+		Example: `  agent --provider codex --model gpt-6-luna --workdir ./project --mode plan 'Find the entry point.'
   agent --resume SESSION_ID --mode run 'Apply the plan.'
-  agent --resume SESSION_ID --output-schema '{"type":"string"}' 'Summarize in one sentence.'
+  agent --resume SESSION_ID --output-schema '{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"],"additionalProperties":false}' 'Summarize the result.'
   agent --close SESSION_ID`,
 		Version:       version,
 		SilenceUsage:  true,
@@ -78,9 +77,9 @@ Pi uses DIFFUSION_API_KEY and runs in this process.`,
 	f.StringVar(&opt.resume, "resume", "", "Continue an existing session by ID")
 	f.StringVar(&opt.closeID, "close", "", "Release an idle session by ID and retain its history")
 	f.StringVar(&opt.workdir, "workdir", ".", "Working directory for a new session")
-	f.StringVar(&opt.provider, "provider", "", "Provider: codex, codex-exec, codex-app-server, claude, pi, or agy")
+	f.StringVar(&opt.provider, "provider", "", "Provider for a new session (codex, codex-app-server, claude, pi, or agy)")
 	f.StringVar(&opt.model, "model", "", "Native model ID for a new session (use agy models for Antigravity)")
-	f.StringVar(&opt.mode, "mode", "", "Execution mode: run or plan (kept on resume)")
+	f.StringVar(&opt.mode, "mode", "", "Execution mode (run or plan, kept on resume)")
 	f.StringVar(&opt.harnessArgs, "harness-args", "", "Quoted native arguments for a new Codex exec or Antigravity run")
 	f.StringVar(&opt.effort, "effort", "", "Native reasoning effort where supported")
 	f.DurationVar(&opt.timeout, "timeout", 20*time.Minute, "Time limit for the operation")

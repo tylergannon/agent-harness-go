@@ -13,19 +13,20 @@ effort suffix. Codex, Claude Code, and Antigravity use their authenticated
 native CLIs. Pi reads `DIFFUSION_API_KEY`.
 
 ```sh
-agent --provider codex-exec --model gpt-6-luna --workdir /path/to/project --mode plan 'Plan a change to the entry point.'
-agent --resume SESSION_ID --mode run --output-schema '{"type":"string"}' 'Apply the plan and summarize the result.'
+agent --provider codex --model gpt-6-luna --workdir /path/to/project --mode plan 'Plan a change to the entry point.'
+agent --resume SESSION_ID --mode run \
+  --output-schema '{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"],"additionalProperties":false}' \
+  'Apply the plan and summarize the result.'
 agent --close SESSION_ID
 ```
 
 Put flags before the single quoted prompt. Start in the intended worktree
-and pass `--mode run` for coding or `--mode plan` to inspect and plan with
-writes prevented. The last confirmed mode carries over on resume. Pass
+and use the default run mode for coding. Pass `--mode plan` to inspect and
+plan with writes prevented. The last confirmed mode carries over on resume. Pass
 `--mode` on a resume to switch modes in the same native session.
 
-During qualification, `codex-exec` explicitly selects direct Codex.
-`codex-app-server` selects the shared app-server. Use `--harness-args` only
-on a new direct Codex or Antigravity run. The saved arguments carry over and
+Use `codex` for direct execution or `codex-app-server` for the shared
+daemon. Use `--harness-args` only on a new `codex` or `agy` run. The saved arguments carry over and
 that session can only run. Legacy sessions retain their saved permissions.
 
 Read the answer from stdout and the session ID, run paths, and continuation

@@ -92,7 +92,11 @@ func (a *Adapter) run(ctx context.Context, prompt string, schema json.RawMessage
 		if err == nil {
 			err = errors.New("Codex exec did not return a complete JSONL answer and retained session")
 		}
-		return result, &harness.DeliveryUncertain{RequestID: a.session.NativeID, Accepted: stream.turnStarted, Err: fmt.Errorf("Codex exec protocol: %w", err)}
+		requestID := a.session.NativeID
+		if requestID == "" {
+			requestID = localID
+		}
+		return result, &harness.DeliveryUncertain{RequestID: requestID, Accepted: stream.turnStarted, Err: fmt.Errorf("Codex exec protocol: %w", err)}
 	}
 	after := a.session.rollout(false)
 	if after == nil || after.Size() == 0 || (before != nil && after.Size() == before.Size() && after.ModTime().Equal(before.ModTime())) {

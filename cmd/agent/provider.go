@@ -103,7 +103,7 @@ func (s session) adapter(dir, mode string) (retainedAdapter, error) {
 		}
 		a = agy.New(agy.Permissions{Mode: p.AgyMode, Sandbox: p.AgySandbox, SkipToolApproval: p.AgySkip})
 	default:
-		return nil, fmt.Errorf("choose --provider codex, claude, pi or agy (got %q)", s.Provider)
+		return nil, fmt.Errorf("unknown retained provider transport %q", transport)
 	}
 	if err != nil {
 		return nil, err

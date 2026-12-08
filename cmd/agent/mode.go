@@ -34,14 +34,14 @@ func (s *session) configureFresh(o options) error {
 
 	switch s.Provider {
 	case "codex":
-		s.Transport = "codex-app-server"
-		if o.set["harness-args"] {
-			s.Transport = "codex-exec"
+		s.Transport = "codex-exec"
+		if legacy {
+			s.Transport = "codex-app-server"
 		}
-	case "codex-app-server":
-		s.Transport = "codex-app-server"
-	default:
+	case "codex-app-server", "claude", "pi", "agy":
 		s.Transport = s.Provider
+	default:
+		return fmt.Errorf("choose --provider codex, codex-app-server, claude, pi or agy (got %q)", s.Provider)
 	}
 	if o.set["harness-args"] {
 		switch s.Transport {
@@ -61,9 +61,7 @@ func (s *session) configureFresh(o options) error {
 		s.HarnessArgs = args
 	}
 
-	// Qualification keeps existing defaults until all routes support the
-	// common policy. Its run and plan turns can be requested explicitly.
-	if legacy || (!o.set["mode"] && !o.set["harness-args"] && s.Transport != "codex-exec") {
+	if legacy {
 		return nil
 	}
 	s.Mode = o.mode

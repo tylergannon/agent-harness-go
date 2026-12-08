@@ -37,7 +37,7 @@ available to your account. The working directory defaults to the directory
 where you start the session.
 
 ```sh
-agent --provider codex-exec --model gpt-6-luna --workdir ./project \
+agent --provider codex --model gpt-6-luna --workdir ./project \
   --state-dir "$HOME/agent-state" --mode plan 'Plan a change to the entry point.'
 agent --state-dir "$HOME/agent-state" --resume SESSION_ID --mode run \
   --output-schema '{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"],"additionalProperties":false}' \
@@ -72,28 +72,26 @@ After an abrupt exit, inspect the run records before closing the session. If
 the turn owner died before checkpointing its outcome or native handle, close
 seals the local record and reports that native release is unconfirmed.
 
-Use `--mode run` for coding tools with no Agent Harness sandbox or interactive
-tool approvals. Managed provider and OS rules still apply. Use `--mode plan`
-for project inspection and a plan with writes prevented.
+New sessions default to run mode with coding tools, no Agent Harness sandbox
+and no interactive tool approvals. Managed provider and OS rules still apply.
+Use `--mode plan` for project inspection and a plan with writes prevented.
 
 | Provider | Model selection |
 | --- | --- |
-| `codex-exec` | Codex model ID. Uses direct native JSONL execution. |
+| `codex` | Codex model ID. Uses direct native JSONL execution. |
 | `codex-app-server` | Codex model ID. Uses the shared app-server. |
 | `claude` | Claude Code model ID. |
 | `pi` | Diffusion Router model ID such as `diffusion/deepseek-4.1-flash`. Set `DIFFUSION_API_KEY`. |
 | `agy` | Exact model ID from `agy models`. |
 
-During qualification, `codex` still uses app-server unless native arguments
-select direct execution. To use the common coding policy, pass `--mode run`
-explicitly or use `codex-exec`. Old sessions retain their transport and
-permissions. Start a new session to use the common modes with a legacy session's
-provider. The previous provider-specific flags remain accepted on new legacy
-sessions for compatibility and cannot be combined with common controls.
+Sessions created before this change retain their transport and permissions.
+Previously saved `codex` sessions continue through app-server. Start a new
+session to use the common modes with a legacy session's provider. The deprecated
+provider-specific flags still select legacy settings on new sessions and cannot
+be combined with common controls.
 
 For a new run, `--harness-args '…'` forwards literal quoted arguments to
-direct Codex or Antigravity. Use `--provider codex` or `codex-exec` for
-Codex passthrough. The arguments are saved for subsequent runs. Agent Harness
+`codex` or `agy`. The arguments are saved for subsequent runs. Agent Harness
 selects the native conversation and checks the native answer protocol. Start a
 separate session without overrides for planning.
 

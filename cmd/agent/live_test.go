@@ -79,14 +79,13 @@ func TestLiveContinuation(t *testing.T) {
 		if e = json.Unmarshal(data, &s); e != nil {
 			t.Fatal(e)
 		}
-		switch provider {
-		case "agy":
+		if provider == "agy" {
 			return s.ConversationID
-		case "pi", "codex-exec":
-			return s.NativeID
-		default:
-			return s.ID
 		}
+		if s.NativeID != "" {
+			return s.NativeID
+		}
+		return s.ID
 	}
 	firstID := readNative()
 	hint := strings.TrimPrefix(lines[len(lines)-1], "To continue this session, run: ")
