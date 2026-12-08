@@ -26,8 +26,10 @@ plan with writes prevented. The last confirmed mode carries over on resume. Pass
 `--mode` on a resume to switch modes in the same native session.
 
 Use `codex` for direct execution or `codex-app-server` for the shared
-daemon. Use `--harness-args` only on a new `codex` or `agy` run. The saved arguments carry over and
-that session can only run. Legacy sessions retain their saved permissions.
+daemon. Common `codex-app-server` and `agy` sessions keep hooks, MCP, and
+delegation disabled across mode changes. Use `--harness-args` on a new
+`codex` or `agy` run. Saved arguments carry over and that session can only
+run. Legacy sessions retain their saved permissions.
 
 Read the answer from stdout and the session ID, run paths, and continuation
 command from stderr. Keep the printed continuation command when another turn

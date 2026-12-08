@@ -75,6 +75,8 @@ seals the local record and reports that native release is unconfirmed.
 New sessions default to run mode with coding tools, no Agent Harness sandbox
 and no interactive tool approvals. Managed provider and OS rules still apply.
 Use `--mode plan` for project inspection and a plan with writes prevented.
+Common `codex-app-server` and `agy` sessions keep hooks, MCP, and delegation
+disabled throughout the conversation so the same session can switch to plan.
 
 | Provider | Model selection |
 | --- | --- |

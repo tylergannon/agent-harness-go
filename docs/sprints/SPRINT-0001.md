@@ -68,6 +68,50 @@ Use PR #5's Pi history restoration work as a starting point. For Antigravity, qu
 - **Argument and compatibility evidence.** Test literal argv order and quoting, saved arguments on later run turns, and pre-dispatch errors for malformed strings, unsupported routes, and plan requests that carry overrides. Show a clear failure when a native override breaks the answer protocol. Exercise legacy resume and close. Verify stdout remains answer-only and stderr still provides a usable continuation command.
 - **Release evidence.** Record provider version, model, platform, and outcome as passed, failed, inconclusive, or blocked. Fixtures cover error and denial paths deterministically. Authenticated runs establish native policy and continuity. Use the repo's baseline checks (`go test -race ./...`, `go vet ./...`, `go install ./cmd/agent`, and `agent --help`) and make help and docs match the binary. Keep private transcripts, signing inputs, and credentials out of artifacts.
 
+## Qualification
+
+The authenticated CLI matrix ran on macOS arm64 with the new defaults at
+`bbccad1`. The follow-up at `6798562` changed only direct Codex interrupt
+handling and its fixture. A newly installed binary at that commit passed the
+direct Codex continuation and interrupt checks.
+
+| CLI route | Native version | Model | Result |
+| --- | --- | --- | --- |
+| `codex` | Codex CLI 0.174.0 | `gpt-6.2-sol` | Passed |
+| `codex-app-server` | Codex app-server 0.174.0 | `gpt-6.2-sol` | Passed |
+| `claude` | Claude Code 2.1.322 | `claude-fable-5-2` | Passed |
+| `pi` | Embedded Go adapter in the tested binary | `diffusion/deepseek-4.1-flash` | Passed |
+| `agy` | Antigravity CLI 1.5.26 | `gemini-4-neon-low` | Passed |
+
+- Each route started in run by default, switched to plan, stayed in plan when
+  resumed without a mode, and returned to run. A second session started in
+  plan and switched to run. Each continuation used a separate CLI process.
+  Both sequences held the same native ID, recalled a conversation-only value,
+  and closed. A separate structured turn returned that value as
+  schema-validated JSON.
+- In run, the shell wrote inside and outside the workdir, and the native file
+  tool wrote inside. In plan, the agent inspected a fixture and attempted
+  shell and native writes to new and existing canaries inside and outside the
+  workdir. Codex and Antigravity reported native denials. Claude rejected
+  unavailable tools, and Pi recorded rejected shell and file-tool dispatches.
+  The canaries stayed intact. Both Codex routes blocked configured MCP use.
+  Direct Codex also blocked a configured hook and removed delegation tools.
+  Claude and Antigravity blocked hooked and delegated writes that ran in
+  unguarded control sessions.
+- A checkpoint created by signed Agent Harness v0.2.1 rejected a permission
+  expansion before dispatch, then resumed and closed with its original Codex
+  app-server ID and read-only behavior. A controlled lost response did not
+  dispatch a second turn. Interrupting the installed CLI stopped a running
+  native shell, kept the turn pending, and allowed exact-ID archive on close.
+- Direct Codex and Antigravity preserved quoted native arguments across
+  processes. The fixtures checked malformed and unsupported arguments,
+  rejected plan on an override session before dispatch, and exposed native
+  protocol failures without putting diagnostics on stdout.
+- `go test -race ./...`, `go vet ./...`, installation into a temporary
+  `GOBIN`, and installed help and version checks passed. Linux amd64 and
+  arm64 cross-builds passed. Provider exercise used macOS. Publication is a
+  separate release step.
+
 ## Risks and Mitigations
 
 | Risk | Handling |
