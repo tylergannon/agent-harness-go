@@ -132,3 +132,14 @@ func TestRawArgumentsRetainOrderAndPreventPlan(t *testing.T) {
 		t.Fatal("plan loaded checkpoint from raw run")
 	}
 }
+
+func TestNativeConversationSelectorsCannotOverrideRouting(t *testing.T) {
+	for _, flag := range []string{"--conversation", "--resume=someone", "-r", "--r=someone", "-conversation=someone", "--continue", "-c=true", "-continue=true"} {
+		if _, err := NewForMode("run", []string{flag}); err == nil || !strings.Contains(err.Error(), "retained conversation identity") {
+			t.Errorf("selector %q error = %v", flag, err)
+		}
+	}
+	if _, err := NewForMode("run", []string{"--log-file=--continue"}); err != nil {
+		t.Fatal(err)
+	}
+}

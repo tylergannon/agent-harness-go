@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/tylergannon/agent-harness"
 )
@@ -21,6 +22,18 @@ func NewForMode(mode string, args []string) (harness.Adapter, error) {
 		}
 	default:
 		return nil, fmt.Errorf("agy: unsupported mode %q", mode)
+	}
+	for _, arg := range args {
+		name, _, _ := strings.Cut(arg, "=")
+		// The native flag parser accepts both one and two leading dashes.
+		// Its conversation selectors can override --new-project or resume
+		// a different ID before any stream event arrives.
+		if rest, ok := strings.CutPrefix(name, "-"); ok {
+			switch strings.TrimPrefix(rest, "-") {
+			case "conversation", "resume", "r", "continue", "c":
+				return nil, fmt.Errorf("agy: native argument %s overrides the retained conversation identity; use agent --resume", name)
+			}
+		}
 	}
 	return newAdapter(config{binary: "agy", mode: mode, extraArgs: slices.Clone(args)}), nil
 }
