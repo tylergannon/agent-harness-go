@@ -82,7 +82,7 @@ func TestLiveContinuation(t *testing.T) {
 		switch provider {
 		case "agy":
 			return s.ConversationID
-		case "pi":
+		case "pi", "codex-exec":
 			return s.NativeID
 		default:
 			return s.ID

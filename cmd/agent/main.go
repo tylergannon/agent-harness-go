@@ -75,6 +75,8 @@ Pi uses DIFFUSION_API_KEY and runs in this process.`,
 	f.StringVar(&opt.workdir, "workdir", ".", "Working directory for a new session")
 	f.StringVar(&opt.provider, "provider", "", "Provider for a new session: codex, claude, pi, or agy")
 	f.StringVar(&opt.model, "model", "", "Native model ID for a new session (use agy models for Antigravity)")
+	f.StringVar(&opt.mode, "mode", "", "Execution mode: run or plan (kept on resume)")
+	f.StringVar(&opt.harnessArgs, "harness-args", "", "Quoted native arguments for a new run session")
 	f.StringVar(&opt.effort, "effort", "", "Native reasoning effort where supported")
 	f.DurationVar(&opt.timeout, "timeout", 20*time.Minute, "Time limit for the operation")
 	f.StringVar(&opt.schema, "output-schema", "", "Inline JSON Schema for the answer")
@@ -168,6 +170,7 @@ func executeRunPrompt(ctx context.Context, f *pflag.FlagSet, opt options, args [
 
 type options struct {
 	root, resume, closeID, workdir, provider, model, effort, schema string
+	mode, harnessArgs                                               string
 	timeout                                                         time.Duration
 	policy                                                          permissions
 	set                                                             map[string]bool
