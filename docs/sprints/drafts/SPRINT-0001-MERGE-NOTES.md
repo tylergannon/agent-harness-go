@@ -35,7 +35,7 @@
 
 - The installed Codex 0.174.0 resume help lists `--output-schema`. The native guide documents parent-level `--sandbox` and `-C` before `resume`. Test those exact behaviors on the same native thread. A prompt requesting schema-shaped output would weaken the existing contract. [Codex non-interactive guide](https://learn.chatgpt.com/docs/non-interactive-mode#resume-a-non-interactive-session)
 - Antigravity is an owned native subprocess. The wrapper has no dispatch interceptor for its internal tools. Qualify restrictions through a native setting or tool inventory that works on the resumed conversation. [Baseline adapter](../../../agy/agy.go) · [Prototype policy](https://github.com/tylergannon/agent-harness/blob/484cf3d/agy/policy.go)
-- Treat `--harness-args` config keys, aliases, arity, and values as part of the provider contract. A snapshot of CLI help cannot prove that previously accepted options still preserve the shared contract.
+- Keep the answer protocol and retained-session identity checks when callers supply native arguments. The final forwarding decision below supersedes the proposals for provider-specific argument registries.
 - Prove a fresh run, fresh plan, implicit persisted plan, both transitions, same native identity, and same-history recall. Include `codex-app-server` as its own route when claiming parity.
 - Preserve the distinction between a CLI session closing, its worker exiting, and native archival. Qualification should use a supported exact-ID operation for archival.
 
@@ -48,11 +48,11 @@
 ## Interview Refinements Applied
 
 - The user asked why the complete work could not fit in one sprint. The plan keeps all routes in Sprint 0001, qualifies direct Codex first, and treats provider parity as the release gate. Antigravity enforcement and Pi capacity are explicit empirical risks. An actual blocker can reopen the release decision with evidence.
-- The user prefers native arguments to pass through directly and asked what danger that introduces. Native subprocesses get normal run argv as supplied. The wrapper protects its own lifecycle and output control, and plan rejects a session carrying custom native arguments before dispatch. This avoids silently dropping saved options on a resumed conversation. RPC, Pi, and the Claude SDK require explicit capability checks for forwarding.
+- The user wants a simple CLI for normal provider access. Subprocess routes with direct argv forwarding pass native run arguments as supplied. Codex users who need custom arguments choose `codex` instead of `codex-app-server`. Pi users who need additional native options use the original Pi CLI. A plan request with custom arguments fails before dispatch.
 - The user asked for a recommendation on plan access. The plan uses built-in inspection and disables hooks, MCP, delegation, and other side-effect surfaces. Provider-owned runtime state remains separate from agent effects.
 
 ## Final Decisions
 
 - Sprint 0001 covers direct Codex, existing Codex app-server, Claude Code, Pi, and Antigravity, in that first-milestone and parity sequence. Preserve old Codex routing and the existing public Go contract.
-- The initial controls are `--mode` and `--harness-args`, with previous flags hidden for a migration release. The release requires live qualification of the advertised workflows, and the plan leaves publication approval separate.
+- `--mode` serves the common workflow. `--harness-args` is limited to direct argv passthrough. This sprint drops native argument translation for Pi and config forwarding for app-server. Previous flags are hidden for a migration release. Live parity is a gate for the common workflow, and publication approval is separate.
 - Try exact-ID native archival first. Revisit close behavior only if qualification shows the supported native operation cannot preserve it.
