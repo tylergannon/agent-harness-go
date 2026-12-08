@@ -11,7 +11,9 @@ import (
 func ownProcess(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
-		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		// Codex runs shell tools in separate groups. Give the native
+		// interrupt handler time to stop them before exec's kill deadline.
+		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGINT)
 		if err == syscall.ESRCH {
 			return os.ErrProcessDone
 		}

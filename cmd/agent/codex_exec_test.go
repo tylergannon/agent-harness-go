@@ -48,7 +48,11 @@ printf '{"type":"thread.started","thread_id":"%s"}\n' "$id"
 printf '%s\n' '{"type":"turn.started"}'
 case "$prompt" in
  lost|identity) exit 1;;
- wait) echo $$ > "$CODEX_HOME/pid"; exec sleep 60;;
+ wait)
+  trap 'touch "$CODEX_HOME/interrupted"; exit 130' INT
+  echo $$ > "$CODEX_HOME/pid"
+  sleep 60
+  ;;
 esac
 text=answer
 [ "$prompt" != valid ] || text='{"value":"answer"}'
@@ -156,6 +160,9 @@ printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":10,"cached_input
 	cancel()
 	if err := <-done; err == nil || read(id).PendingRun == "" {
 		t.Fatalf("cancelled turn was treated as completed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(home, "interrupted")); err != nil {
+		t.Fatalf("Codex exec did not handle the native interrupt: %v", err)
 	}
 	home = t.TempDir()
 	t.Setenv("CODEX_HOME", home)

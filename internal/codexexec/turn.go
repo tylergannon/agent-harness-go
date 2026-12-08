@@ -71,7 +71,7 @@ func (a *Adapter) run(ctx context.Context, prompt string, schema json.RawMessage
 	stream := turnStream{adapter: a, emit: emit}
 	diagnostic := cappedDiagnostic{}
 	cmd.Stdout, cmd.Stderr = &stream, &diagnostic
-	cmd.WaitDelay = 2 * time.Second
+	cmd.WaitDelay = 5 * time.Second
 	ownProcess(cmd)
 	if err := cmd.Start(); err != nil {
 		return result, fmt.Errorf("start Codex exec: %w", err)
