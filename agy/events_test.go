@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	harness "github.com/tylergannon/agent-harness"
+	harness "github.com/tylergannon/agent-harness-go"
 )
 
 func TestProjectorTranslatesResponseAndToolSteps(t *testing.T) {

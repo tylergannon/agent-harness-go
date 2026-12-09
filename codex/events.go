@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	harness "github.com/tylergannon/agent-harness"
+	harness "github.com/tylergannon/agent-harness-go"
 )
 
 // projector turns the ordered app-server stream into OpenCode session events.

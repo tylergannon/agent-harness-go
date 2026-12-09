@@ -8,7 +8,7 @@
 
 ## Overview
 
-Implement the redesign on `main` in one sprint. Start with a vertical slice through `codex exec`, then apply the same user-facing contract to Codex app-server, Claude Code, Pi, and Antigravity. Keep five CLI provider routes across the four engines. Use [PR #5](https://github.com/tylergannon/agent-harness/pull/5) for its adapter discoveries and test cases.
+Implement the redesign on `main` in one sprint. Start with a vertical slice through `codex exec`, then apply the same user-facing contract to Codex app-server, Claude Code, Pi, and Antigravity. Keep five CLI provider routes across the four engines. Use [PR #5](https://github.com/tylergannon/agent-harness-go/pull/5) for its adapter discoveries and test cases.
 
 Fresh sessions default to `run`, with standard coding tools, no Agent Harness sandbox, and no interactive tool approvals. Managed provider and OS policies still apply. `--mode plan` permits inspection and produces a plan with writes prevented. The common workflow is start, plan, resume, and close. `--harness-args` is an optional run escape hatch on routes with direct argv forwarding.
 
@@ -41,7 +41,7 @@ Use built-in inspection capabilities and disable hooks, MCP, delegation, and oth
 
 Reapply the effective policy on every turn, including when history or a loaded thread restores configuration. Verify what the provider can actually do on a resumed conversation. If the provider cannot establish the plan boundary, reject the transition before dispatch. A plan instruction can guide the response format, while enforcement comes from native policy or an actual tool restriction.
 
-Use PR #5's Pi history restoration work as a starting point. For Antigravity, qualify native per-turn settings against a conversation created with normal coding tools. The existing subprocess wrapper cannot intercept its internal tool dispatch. For app-server, check the thread that remains loaded across client processes. If thread-level configuration stays active when modes change, resolve that before accepting the mode switch. Run restores the agreed coding capabilities after a confirmed transition. [Prototype Pi restoration](https://github.com/tylergannon/agent-harness/blob/484cf3d/pi/executor.go) · [Prototype Antigravity policy](https://github.com/tylergannon/agent-harness/blob/484cf3d/agy/policy.go) · [Codex app-server protocol](https://learn.chatgpt.com/docs/app-server)
+Use PR #5's Pi history restoration work as a starting point. For Antigravity, qualify native per-turn settings against a conversation created with normal coding tools. The existing subprocess wrapper cannot intercept its internal tool dispatch. For app-server, check the thread that remains loaded across client processes. If thread-level configuration stays active when modes change, resolve that before accepting the mode switch. Run restores the agreed coding capabilities after a confirmed transition. [Prototype Pi restoration](https://github.com/tylergannon/agent-harness-go/blob/484cf3d/pi/executor.go) · [Prototype Antigravity policy](https://github.com/tylergannon/agent-harness-go/blob/484cf3d/agy/policy.go) · [Codex app-server protocol](https://learn.chatgpt.com/docs/app-server)
 
 ## Implementation Plan
 
@@ -123,7 +123,7 @@ direct Codex continuation and interrupt checks.
 
 ## Dependencies
 
-- Current `main`, the existing Agent Harness release and continuation fixtures, and [PR #5](https://github.com/tylergannon/agent-harness/pull/5) as reference.
+- Current `main`, the existing Agent Harness release and continuation fixtures, and [PR #5](https://github.com/tylergannon/agent-harness-go/pull/5) as reference.
 - Authenticated native providers, a usable Pi route, and disposable workdirs and canaries for qualification.
 - [Agent Harness semantic index](../SEMANTIC-INDEX.md) for upstream Pi CLI, tool selection, and session-history prior art. Check the Go port when selecting behavior to implement.
 

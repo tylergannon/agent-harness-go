@@ -23,10 +23,10 @@ mkdir -p "$tap/Casks"
   printf 'cask "agent-harness" do\n  version "%s"\n  sha256 "%s"\n' "$version" "$checksum"
   cat <<'RUBY'
 
-  url "https://github.com/tylergannon/agent-harness/releases/download/v#{version}/agent_#{version}_darwin_arm64.tar.gz"
+  url "https://github.com/tylergannon/agent-harness-go/releases/download/v#{version}/agent_#{version}_darwin_arm64.tar.gz"
   name "Agent Harness"
   desc "Run Codex, Claude Code, Pi, or Google Antigravity from the shell"
-  homepage "https://github.com/tylergannon/agent-harness"
+  homepage "https://github.com/tylergannon/agent-harness-go"
 
   depends_on arch: :arm64
 

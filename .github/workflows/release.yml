@@ -20,7 +20,7 @@ concurrency:
 jobs:
   source:
     name: Verify release tag
-    if: github.repository == 'tylergannon/agent-harness' && github.ref_type == 'tag'
+    if: github.repository == 'tylergannon/agent-harness-go' && github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:

@@ -34,7 +34,7 @@
 ## Valid Critiques Accepted
 
 - The installed Codex 0.174.0 resume help lists `--output-schema`. The native guide documents parent-level `--sandbox` and `-C` before `resume`. Test those exact behaviors on the same native thread. A prompt requesting schema-shaped output would weaken the existing contract. [Codex non-interactive guide](https://learn.chatgpt.com/docs/non-interactive-mode#resume-a-non-interactive-session)
-- Antigravity is an owned native subprocess. The wrapper has no dispatch interceptor for its internal tools. Qualify restrictions through a native setting or tool inventory that works on the resumed conversation. [Baseline adapter](../../../agy/agy.go) · [Prototype policy](https://github.com/tylergannon/agent-harness/blob/484cf3d/agy/policy.go)
+- Antigravity is an owned native subprocess. The wrapper has no dispatch interceptor for its internal tools. Qualify restrictions through a native setting or tool inventory that works on the resumed conversation. [Baseline adapter](../../../agy/agy.go) · [Prototype policy](https://github.com/tylergannon/agent-harness-go/blob/484cf3d/agy/policy.go)
 - Keep the answer protocol and retained-session identity checks when callers supply native arguments. The final forwarding decision below supersedes the proposals for provider-specific argument registries.
 - Prove a fresh run, fresh plan, implicit persisted plan, both transitions, same native identity, and same-history recall. Include `codex-app-server` as its own route when claiming parity.
 - Preserve the distinction between a CLI session closing, its worker exiting, and native archival. Qualification should use a supported exact-ID operation for archival.

@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	harness "github.com/tylergannon/agent-harness"
+	harness "github.com/tylergannon/agent-harness-go"
 )
 
 func TestProjectorBindsRawResponseAndNormalizesTokens(t *testing.T) {
