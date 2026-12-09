@@ -77,18 +77,17 @@ func operate(ctx context.Context, o options, prompt string, out, diag io.Writer)
 	fresh := id == ""
 	var s session
 	if fresh {
-		if strings.TrimSpace(o.model) == "" {
-			return errors.New("--model requires a native model ID")
+		var err error
+		s, _, err = freshSelection(o)
+		if err != nil {
+			return err
 		}
 		dir, err := workspace(o.workdir)
 		if err != nil {
 			return err
 		}
 		id = newID("session_")
-		s = session{ID: id, Provider: o.provider, Model: o.model, Effort: o.effort, Workdir: dir, Policy: o.policy}
-		if err := s.configureFresh(o); err != nil {
-			return err
-		}
+		s.ID, s.Workdir = id, dir
 	} else if !sessionID.MatchString(id) {
 		return fmt.Errorf("invalid session ID %q", id)
 	}
@@ -208,12 +207,24 @@ func operate(ctx context.Context, o options, prompt string, out, diag io.Writer)
 	if o.schema != "" {
 		schema = json.RawMessage(o.schema)
 	}
+	// The CLI runs each turn in a dedicated process. Carry its actual
+	// provider to nested invocations, regardless of inherited native markers.
+	if len(os.Args) > 1 && os.Args[1] == "_turn" {
+		caller := s.Provider
+		if caller == "codex-app-server" {
+			caller = "codex"
+		}
+		if err := os.Setenv("AGENT_CALLER", caller); err != nil {
+			return err
+		}
+	}
 	result, err := runTurn(ctx, a, &s, fresh, o.root, meta, native, prompt, schema, diag)
 	turnCompleted = err == nil || errors.Is(err, harness.ErrInvalidOutput)
 	if s.PendingRun == "" && !s.Closed {
 		defer func() { fmt.Fprintln(diag, continuationCommand(o, id)) }()
 	}
 	if err != nil {
+		err = fmt.Errorf("%s model %q: %w", s.Transport, s.Model, err)
 		if s.PendingRun != "" {
 			return fmt.Errorf("%w; no confirmed continuation after %s; use --close %s and start a new session", err, s.PendingRun, s.ID)
 		}

@@ -1,4 +1,4 @@
-name: Refresh Pi model catalog
+name: Refresh model catalog
 
 on:
   schedule:
@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Generate Pi fallback limits
+      - name: Generate family pointers and Pi fallback limits
         env:
           DIFFUSION_API_KEY: ${{ secrets.DIFFUSION_API_KEY }}
         run: go generate ./pi
@@ -34,18 +34,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          file=pi/diffusion_models_gen.go
           changed="$(git diff --name-only)"
           if [[ -z "$changed" ]]; then
-            echo 'Pi catalog already current.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Model catalog already current.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          test "$changed" = "$file"
+          while IFS= read -r file; do
+            case "$file" in
+              modelcatalog/families_gen.go|pi/diffusion_models_gen.go) ;;
+              *) echo "Unexpected generated change: $file" >&2; exit 1 ;;
+            esac
+          done <<< "$changed"
           go test ./...
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -- "$file"
-          git commit -m 'chore: refresh Pi model limits'
+          git add -- modelcatalog/families_gen.go pi/diffusion_models_gen.go
+          git commit -m 'chore: refresh model catalog'
           # No force: if main moved, the next run starts from its latest head.
           git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:refs/heads/main
-          echo "Updated Pi fallback catalog in $(git rev-parse --short HEAD)." >> "$GITHUB_STEP_SUMMARY"
+          echo "Updated model catalog in $(git rev-parse --short HEAD)." >> "$GITHUB_STEP_SUMMARY"

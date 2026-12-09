@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -36,11 +37,16 @@ func command(ctx context.Context, args []string, out, diag io.Writer) error {
 		Long: `Run a prompt in a project directory and keep the native conversation for
 the next invocation. Pass one quoted prompt when starting or resuming.
 
-  agent --provider PROVIDER --model MODEL [flags] PROMPT
+  agent --create-config
+  agent --explain [--provider PROVIDER | --model MODEL | --role ROLE]
+  agent [--provider PROVIDER] [--model MODEL | --role ROLE] [flags] PROMPT
   agent --resume SESSION [flags] PROMPT
   agent --close SESSION [--state-dir DIR] [--timeout DURATION]
 
-Start with --provider and --model. New sessions default to run mode for
+Set up defaults once with --create-config, or start with --model sonnet.
+Use --explain to print the selection as JSON without starting a session.
+Fresh selections read ~/.agent/config.json independently of the state root.
+New sessions default to run mode for
 unattended coding. Use --mode plan for inspection with writes prevented.
 Select codex for direct execution or codex-app-server for the shared daemon.
 Resume with --resume SESSION and a new prompt. The recorded provider, model,
@@ -57,7 +63,9 @@ Paste the continuation command from stderr to start the next turn.
 
 Codex, Claude Code, and Antigravity need their installed, authenticated CLIs.
 Pi uses DIFFUSION_API_KEY and runs in this process.`,
-		Example: `  agent --provider codex --model gpt-6-luna --workdir ./project --mode plan 'Find the entry point.'
+		Example: `  agent --model sonnet 'Review this diff.'
+  agent --explain --role df-sprint-plan/claude
+  agent --provider codex --model luna --workdir ./project --mode plan 'Find the entry point.'
   agent --resume SESSION_ID --mode run 'Apply the plan.'
   agent --resume SESSION_ID --output-schema '{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"],"additionalProperties":false}' 'Summarize the result.'
   agent --close SESSION_ID`,
@@ -78,7 +86,10 @@ Pi uses DIFFUSION_API_KEY and runs in this process.`,
 	f.StringVar(&opt.closeID, "close", "", "Release an idle session by ID and retain its history")
 	f.StringVar(&opt.workdir, "workdir", ".", "Working directory for a new session")
 	f.StringVar(&opt.provider, "provider", "", "Provider for a new session (codex, codex-app-server, claude, pi, or agy)")
-	f.StringVar(&opt.model, "model", "", "Native model ID for a new session (use agy models for Antigravity)")
+	f.StringVar(&opt.model, "model", "", "Model alias or native ID for a new session")
+	f.StringVar(&opt.role, "role", "", "Role in ~/.agent/config.json")
+	f.BoolVar(&opt.createConfig, "create-config", false, "Create ~/.agent/config.json with editable defaults")
+	f.BoolVar(&opt.explain, "explain", false, "Print the fresh model selection as JSON without dispatch")
 	f.StringVar(&opt.mode, "mode", "", "Execution mode (run or plan, kept on resume)")
 	f.StringVar(&opt.harnessArgs, "harness-args", "", "Quoted native arguments for a new Codex exec or Antigravity run")
 	f.StringVar(&opt.effort, "effort", "", "Native reasoning effort where supported")
@@ -113,10 +124,32 @@ var version string
 func executeRunPrompt(ctx context.Context, f *pflag.FlagSet, opt options, args []string, out, diag io.Writer) error {
 	opt.set = map[string]bool{}
 	f.Visit(func(v *pflag.Flag) { opt.set[v.Name] = true })
-	for _, n := range []string{"state-dir", "resume", "close", "provider", "model", "workdir"} {
+	for _, n := range []string{"state-dir", "resume", "close", "provider", "model", "workdir", "role"} {
 		if opt.set[n] && strings.TrimSpace(f.Lookup(n).Value.String()) == "" {
 			return fmt.Errorf("--%s requires a value", n)
 		}
+	}
+	if opt.createConfig {
+		if len(opt.set) != 1 || len(args) != 0 {
+			return errors.New("--create-config takes no other options or prompt")
+		}
+		return createConfig(out)
+	}
+	if opt.explain {
+		if opt.resume != "" || opt.closeID != "" || len(args) != 0 || opt.set["output-schema"] {
+			return errors.New("--explain applies to fresh selections and takes no prompt or --output-schema")
+		}
+		s, explanation, err := freshSelection(opt)
+		if err != nil {
+			return err
+		}
+		if _, err = s.adapter("", s.Mode); err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(explanation)
+	}
+	if opt.resume != "" && opt.role != "" {
+		return errors.New("--role applies to new sessions; resume retains the saved selection")
 	}
 	if opt.closeID != "" {
 		for n := range opt.set {
@@ -177,7 +210,8 @@ func executeRunPrompt(ctx context.Context, f *pflag.FlagSet, opt options, args [
 
 type options struct {
 	root, resume, closeID, workdir, provider, model, effort, schema string
-	mode, harnessArgs                                               string
+	mode, harnessArgs, role                                         string
+	createConfig, explain                                           bool
 	timeout                                                         time.Duration
 	policy                                                          permissions
 	set                                                             map[string]bool

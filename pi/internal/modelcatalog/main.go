@@ -1,4 +1,4 @@
-// Command modelcatalog refreshes Pi's fallback model limits from Diffusion Router.
+// Command modelcatalog refreshes model family pointers and Pi fallback limits.
 package main
 
 import (
@@ -10,9 +10,12 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -24,14 +27,19 @@ func main() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
 	defer cancel()
-	if err := generate(ctx, key); err != nil {
+	if err := generate(ctx, key, ".", fetch); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func generate(ctx context.Context, key string) error {
-	raw, err := fetch(ctx, "https://router.diffusion.io/v1/models", key)
+const (
+	catalogURL   = "https://models.dev/api.json"
+	diffusionURL = "https://router.diffusion.io/v1/models"
+)
+
+func generate(ctx context.Context, key, dir string, download func(context.Context, string, string) ([]byte, error)) error {
+	raw, err := download(ctx, diffusionURL, key)
 	if err != nil {
 		return err
 	}
@@ -39,11 +47,53 @@ func generate(ctx context.Context, key string) error {
 	if err != nil {
 		return err
 	}
-	code, err := renderLimits(models)
+	raw, err = download(ctx, catalogURL, "")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile("diffusion_models_gen.go", code, 0644)
+	ids, err := decodeNative(raw)
+	if err != nil {
+		return err
+	}
+	for _, m := range models {
+		ids["diffusion"] = append(ids["diffusion"], m.ID)
+	}
+	members, err := resolveAliases(ids)
+	if err != nil {
+		return err
+	}
+	limits, err := renderLimits(models)
+	if err != nil {
+		return err
+	}
+	aliases, err := renderAliases(members)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "diffusion_models_gen.go"), limits, 0644); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "../modelcatalog/families_gen.go"), aliases, 0644)
+}
+
+func decodeNative(raw []byte) (map[string][]string, error) {
+	var catalog map[string]struct {
+		Models map[string]struct {
+			ID string `json:"id"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(raw, &catalog); err != nil {
+		return nil, fmt.Errorf("decode models.dev catalog: %w", err)
+	}
+	ids := map[string][]string{}
+	for _, provider := range []string{"anthropic", "openai"} {
+		for _, m := range catalog[provider].Models {
+			if m.ID != "" {
+				ids[provider] = append(ids[provider], m.ID)
+			}
+		}
+	}
+	return ids, nil
 }
 
 type diffusionModel struct {
@@ -122,7 +172,89 @@ func decodeDiffusion(raw []byte) ([]diffusionModel, error) {
 	return chat, nil
 }
 
+// family is one alias series: the models of a provider whose IDs match
+// pattern, with the version captured by its single group. A dash between
+// version digits, as in claude-opus-5-5, reads as a dot.
+type family struct {
+	name, provider string
+	pattern        *regexp.Regexp
+}
+
+var families = []family{
+	{"haiku", "anthropic", regexp.MustCompile(`^claude-haiku-(\d+(?:-\d+)?)$`)},
+	{"sonnet", "anthropic", regexp.MustCompile(`^claude-sonnet-(\d+(?:-\d+)?)$`)},
+	{"opus", "anthropic", regexp.MustCompile(`^claude-opus-(\d+(?:-\d+)?)$`)},
+	{"fable", "anthropic", regexp.MustCompile(`^claude-fable-(\d+(?:-\d+)?)$`)},
+	{"luna", "openai", regexp.MustCompile(`^gpt-(\d+(?:\.\d+)?)-luna$`)},
+	{"terra", "openai", regexp.MustCompile(`^gpt-(\d+(?:\.\d+)?)-terra$`)},
+	{"sol", "openai", regexp.MustCompile(`^gpt-(\d+(?:\.\d+)?)-sol$`)},
+	{"astra", "openai", regexp.MustCompile(`^gpt-(\d+(?:\.\d+)?)-astra$`)},
+	{"gpt", "openai", regexp.MustCompile(`^gpt-(\d+(?:\.\d+)?)-sol$`)},
+	{"deepseek-flash", "diffusion", regexp.MustCompile(`^deepseek-(\d+(?:\.\d+)?)-flash$`)},
+	{"glm", "diffusion", regexp.MustCompile(`^glm-(\d+(?:\.\d+)?)$`)},
+	{"glm-flash", "diffusion", regexp.MustCompile(`^glm-(\d+(?:\.\d+)?)-flash$`)},
+	{"glm-vision", "diffusion", regexp.MustCompile(`^glm-(\d+(?:\.\d+)?)-vision$`)},
+}
+
+// alias is one family member: the catalog version and its native model ID.
+type alias struct {
+	Family, Provider, Version, Native string
+}
+
 // resolveAliases matches every family against its provider's model IDs.
+func resolveAliases(ids map[string][]string) ([]alias, error) {
+	var members []alias
+	for _, f := range families {
+		seen := map[string]string{}
+		for _, id := range ids[f.provider] {
+			match := f.pattern.FindStringSubmatch(id)
+			if match == nil {
+				continue
+			}
+
+			native := id
+			if f.provider == "diffusion" {
+				native = "diffusion/" + id
+			}
+			version := strings.ReplaceAll(match[1], "-", ".")
+			if prior, ok := seen[version]; ok {
+				if prior != native {
+					return nil, fmt.Errorf("duplicate version %s for alias family %q", version, f.name)
+				}
+				continue
+			}
+			seen[version] = native
+			provider := map[string]string{"openai": "codex", "anthropic": "claude", "diffusion": "pi"}[f.provider]
+			members = append(members, alias{f.name, provider, version, native})
+		}
+		if len(seen) == 0 {
+			return nil, fmt.Errorf("no %s model matches alias family %q", f.provider, f.name)
+		}
+	}
+	sort.Slice(members, func(i, j int) bool {
+		if members[i].Family != members[j].Family {
+			return members[i].Family < members[j].Family
+		}
+		return members[i].Version < members[j].Version
+	})
+	return members, nil
+}
+
+// renderAliases writes each family's versions. The package derives the
+// unversioned alias from the newest one, so nothing here names "latest".
+func renderAliases(members []alias) ([]byte, error) {
+	var out bytes.Buffer
+	out.WriteString("// Code generated by modelcatalog; DO NOT EDIT.\n\n")
+	out.WriteString("package modelcatalog\n\n")
+	out.WriteString("var generatedFamilies = []familyVersion{\n")
+	for _, m := range members {
+		fmt.Fprintf(&out, "\t{family: %s, provider: %s, version: %s, native: %s},\n",
+			quote(m.Family), quote(m.Provider), quote(m.Version), quote(m.Native))
+	}
+	out.WriteString("}\n")
+	return formatted(&out)
+}
+
 func renderLimits(models []diffusionModel) ([]byte, error) {
 	var out bytes.Buffer
 	out.WriteString("// Code generated by modelcatalog; DO NOT EDIT.\n\n")

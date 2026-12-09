@@ -32,12 +32,35 @@ Run `agent --version` and `agent --help` to check the installation.
 ## Run a prompt
 
 Install and authenticate the native CLI for Codex, Claude Code, or Antigravity.
-Pi runs in process and reads `DIFFUSION_API_KEY`. Choose a native model ID
-available to your account. The working directory defaults to the directory
-where you start the session.
+Pi runs in process and reads `DIFFUSION_API_KEY` for the built-in Diffusion
+router. The working directory defaults to the directory where you start the
+session.
 
 ```sh
-agent --provider codex --model gpt-6-luna --workdir ./project \
+agent --model sonnet 'Review this diff.'
+agent --create-config
+agent 'Summarize this project.'
+agent --provider claude 'Review this diff.'
+agent --explain --role df-sprint-plan/claude
+```
+
+Setup creates `~/.agent/config.json` with editable defaults, independent of
+the session state directory. Rerunning setup leaves the file intact. Model
+shorthands like `sonnet`, `claude-sonnet`, and `sol` use the offline catalog.
+Use a versioned shorthand like `sonnet-5.5` or an exact native ID to pin a
+version. The `aliases` object can pin an unversioned family to a native ID.
+
+Fresh model precedence is the explicit model, role, provider default,
+caller default, then shell default. `--provider` selects the route.
+`--effort` overrides the selected role's effort. Harness-started turns
+carry their own caller identity into nested invocations. External calls
+with both Codex and Claude markers use the shell default.
+`--explain` reports the selection and its sources as JSON without
+authenticating or opening a session. Provider access is checked on the
+first real turn.
+
+```sh
+agent --provider codex --model luna --workdir ./project \
   --state-dir "$HOME/agent-state" --mode plan 'Plan a change to the entry point.'
 agent --state-dir "$HOME/agent-state" --resume SESSION_ID --mode run \
   --output-schema '{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"],"additionalProperties":false}' \
