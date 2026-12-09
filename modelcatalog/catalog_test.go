@@ -11,6 +11,12 @@ func TestFamilyResolution(t *testing.T) {
 	if newest["fixture"].ID != "newer" {
 		t.Fatal(newest)
 	}
+	previousVersions, previousLatest := versions, latest
+	t.Cleanup(func() { versions, latest = previousVersions, previousLatest })
+	versions, latest = indexFamilies(append([]familyVersion{
+		{family: "sonnet", version: "4.6", native: "claude-sonnet-4-6", provider: "claude"},
+		{family: "deepseek-flash", version: "4.1", native: "diffusion/deepseek-4.1-flash", provider: "pi"},
+	}, antigravityFamilies...))
 	pins := map[string]string{"sonnet": "claude-sonnet-4-5"}
 	for _, tc := range []struct{ name, route, id, provider string }{
 		{"sonnet", "", "claude-sonnet-4-5", "claude"},
