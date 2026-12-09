@@ -11,7 +11,55 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tylergannon/agent-harness"
 )
+
+func TestPolicyReappliesToolsWhenResumingFromPlan(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !serveRouterModels(w, r) {
+			writeFakeCompletion(w, "plan", 1)
+		}
+	}))
+	defer server.Close()
+	cfg := Config{Endpoint: server.URL + "/v1", APIKey: func() string { return "fake-router-key" }}
+	planner, err := NewWithPolicy(harness.ExecutionPolicy{Mode: harness.ModePlan}, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := planner.(*Adapter)
+	id, err := a.CreateSession(t.Context(), "diffusion/deepseek-4.1-flash", "", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.RunTurn(t.Context(), id, "Plan the fixture change", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "native.json")
+	if err := a.SaveSession(t.Context(), id, path); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.DetachSession(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	runner, err := NewWithPolicy(harness.ExecutionPolicy{Mode: harness.ModeRun}, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := runner.(*Adapter)
+	id, err = b.LoadSession(t.Context(), path, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = b.Close(context.Background(), id) })
+	state, err := b.session(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tools := state.session.GetActiveToolNames(); !slices.Equal(tools, []string{"read", "bash", "edit", "write"}) {
+		t.Fatalf("run tools after a plan turn = %v", tools)
+	}
+}
 
 func TestExecutorForkHistorySurvivesParentClose(t *testing.T) {
 	var turns int

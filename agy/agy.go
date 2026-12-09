@@ -39,6 +39,7 @@ type Permissions struct {
 }
 type config struct {
 	permissions Permissions
+	execution   *harness.ExecutionPolicy
 	binary      string
 	baseArgs    []string
 	env         []string
@@ -158,6 +159,9 @@ func (a *adapter) RunTurn(ctx context.Context, sessionID, prompt string, schema 
 		return harness.TurnResult{}, err
 	}
 	if len(schema) == 0 {
+		if a.config.execution != nil && a.config.execution.Mode == harness.ModePlan && strings.TrimSpace(result.response) == "" {
+			return harness.TurnResult{}, errors.New("agy: the turn completed without a plan answer")
+		}
 		out, err := json.Marshal(result.response)
 		return harness.TurnResult{Output: out}, err
 	}
@@ -281,8 +285,17 @@ func (s *session) takeSteer() string {
 }
 
 func (a *adapter) runOnce(ctx context.Context, s *session, request runRequest) (nativeResult, *activeTurn, error) {
+	policyArgs, cleanup, err := a.policyArgs()
+	if err != nil {
+		return nativeResult{}, nil, fmt.Errorf("agy: configure execution policy: %w", err)
+	}
+	defer cleanup()
+	if a.config.execution != nil && a.config.execution.Mode == harness.ModePlan {
+		request.prompt = "Plan mode: inspect the project if needed, then return a plan in your final response. Leave implementation for a later turn.\n\n" + request.prompt
+	}
 	args := append([]string(nil), a.config.baseArgs...)
 	args = append(args, "-p", request.prompt, "--output-format", "stream-json", "--add-dir", request.workdir)
+	args = append(args, policyArgs...)
 	if mode := a.config.permissions.Mode; mode != "" {
 		args = append(args, "--mode", mode)
 	}

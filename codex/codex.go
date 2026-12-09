@@ -52,6 +52,7 @@ var busyPoll = time.Second
 // daemon over one shared connection, dialed lazily on first use.
 type adapter struct {
 	sandbox       Sandbox
+	execution     *harness.ExecutionPolicy
 	connMu        sync.Mutex
 	sharedConn    *connection
 	users         int // in-flight operations, including concurrent admissions
@@ -174,14 +175,18 @@ func (a *adapter) resumeThreads(ctx context.Context, conn *connection) error {
 		if s.registerThread(conn, id) == nil {
 			continue
 		} // cleanup only needs archive, never resume
-		result, err := callThread(ctx, conn, "thread/resume", map[string]any{
+		params := map[string]any{
 			"threadId":              id,
 			"cwd":                   s.workdir,
 			"approvalPolicy":        "never",
-			"sandbox":               a.sandbox.native(),
+			"sandbox":               a.turnSandbox().native(),
 			"experimentalRawEvents": true,
 			"excludeTurns":          true,
-		})
+		}
+		if err := a.setCodingConfig(ctx, conn, params); err != nil {
+			return err
+		}
+		result, err := callThread(ctx, conn, "thread/resume", params)
 		if err != nil {
 			return fmt.Errorf("codex: resume thread %s: %w", id, err)
 		}
@@ -251,7 +256,7 @@ func (a *adapter) CreateSession(ctx context.Context, model, effort, workdir stri
 		"model":                 model,
 		"cwd":                   workdir,
 		"approvalPolicy":        "never",
-		"sandbox":               a.sandbox.native(),
+		"sandbox":               a.turnSandbox().native(),
 		"serviceName":           "agent-harness",
 		"experimentalRawEvents": true,
 	}, &session{model: model, effort: effort, workdir: workdir})
@@ -273,7 +278,7 @@ func (a *adapter) Fork(ctx context.Context, sessionID string) (string, error) {
 		"threadId":              sessionID,
 		"cwd":                   parent.workdir,
 		"approvalPolicy":        "never",
-		"sandbox":               a.sandbox.native(),
+		"sandbox":               a.turnSandbox().native(),
 		"experimentalRawEvents": true,
 	}, &session{model: parent.model, effort: parent.effort, workdir: parent.workdir})
 }
@@ -284,6 +289,9 @@ func (a *adapter) thread(ctx context.Context, method string, params map[string]a
 	defer a.use()()
 	conn, err := a.conn(ctx)
 	if err != nil {
+		return "", err
+	}
+	if err := a.setCodingConfig(ctx, conn, params); err != nil {
 		return "", err
 	}
 	result, err := callThread(ctx, conn, method, params)
@@ -344,11 +352,12 @@ func (a *adapter) RunTurn(ctx context.Context, sessionID, prompt string, schema 
 		"model":          s.model,
 		"cwd":            s.workdir,
 		"approvalPolicy": "never",
-		"sandboxPolicy":  a.sandbox.policy(s.workdir),
+		"sandboxPolicy":  a.turnSandboxPolicy(s.workdir),
 	}
 	if s.effort != "" {
 		params["effort"] = s.effort
 	}
+	a.setCollaborationMode(params, s)
 	if len(schema) > 0 {
 		params["outputSchema"] = schema
 	}
@@ -441,13 +450,17 @@ func (a *adapter) ResumeSession(ctx context.Context, sessionID, model, effort, w
 	if err != nil {
 		return err
 	}
-	result, err := callThread(ctx, conn, "thread/resume", map[string]any{
+	params := map[string]any{
 		"threadId":              sessionID,
 		"cwd":                   workdir,
 		"approvalPolicy":        "never",
-		"sandbox":               a.sandbox.native(),
+		"sandbox":               a.turnSandbox().native(),
 		"experimentalRawEvents": true,
-	})
+	}
+	if err := a.setCodingConfig(ctx, conn, params); err != nil {
+		return err
+	}
+	result, err := callThread(ctx, conn, "thread/resume", params)
 	if err != nil {
 		return fmt.Errorf("codex: resume thread %s: %w", sessionID, err)
 	}
@@ -723,7 +736,7 @@ func readTurnFrom(ctx context.Context, conn *connection, ch chan rpcMessage, thr
 			continue
 		}
 		if message.Method == "item/started" || message.Method == "item/completed" {
-			if item, ok := decodeItem(message.Params); ok && item.kind == "agentMessage" {
+			if item, ok := decodeItem(message.Params); ok && item.isAnswer() {
 				if _, seen := textOrder[item.id]; !seen {
 					textOrder[item.id] = len(textOrder) + 1
 				}
@@ -739,8 +752,8 @@ func readTurnFrom(ctx context.Context, conn *connection, ch chan rpcMessage, thr
 			registerCodexChildren(conn, ch, message.Params, childParents)
 			// The native answer, not successful rendering of its transcript,
 			// determines the result returned to the workflow.
-			if item, ok := decodeItem(message.Params); ok && item.kind == "agentMessage" {
-				isFinal := item.value["phase"] == "final_answer"
+			if item, ok := decodeItem(message.Params); ok && item.isAnswer() {
+				isFinal := item.kind == "plan" || item.value["phase"] == "final_answer"
 				order := textOrder[item.id]
 				// Prefer the provider's explicit final answer. For older events
 				// without phase, a late completion must not replace a newer item.
@@ -823,7 +836,7 @@ func projectChildNotification(message rpcMessage, emit *projector) error {
 	switch message.Method {
 	case "item/started":
 		return emit.itemStarted(message.Params)
-	case "item/agentMessage/delta":
+	case "item/agentMessage/delta", "item/plan/delta":
 		return emit.textDelta(message.Params)
 	case "item/reasoning/summaryTextDelta":
 		return emit.reasoningDelta(message.Params)

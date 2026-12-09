@@ -47,12 +47,35 @@ type Adapter struct {
 	mu       sync.Mutex
 	sessions map[string]*sessionState
 	config   Config
+	policy   *harness.ExecutionPolicy
 }
 
 var _ harness.Adapter = (*Adapter)(nil)
 
 // New returns a Pi harness adapter.
 func New(cfg Config) harness.Adapter { return newAdapter(cfg) }
+
+// NewWithPolicy selects Pi's tools through the common execution policy.
+func NewWithPolicy(policy harness.ExecutionPolicy, cfg Config) (harness.Adapter, error) {
+	policy, err := policy.Resolve()
+	if err != nil {
+		return nil, err
+	}
+	if policy.Sandbox != harness.SandboxNone {
+		return nil, fmt.Errorf("%w: Pi cannot enforce sandbox %q", harness.ErrUnsupportedPolicy, policy.Sandbox)
+	}
+	switch policy.EffectiveTools() {
+	case harness.ToolsDefault:
+		cfg.Tools = session.DefaultActiveToolNames
+	case harness.ToolsReadOnly:
+		cfg.Tools = []string{"read", "grep", "find", "ls"}
+	case harness.ToolsNone:
+		cfg.Tools = []string{}
+	}
+	a := newAdapter(cfg)
+	a.policy = &policy
+	return a, nil
+}
 
 func newAdapter(cfg Config) *Adapter {
 	cfg.Tools = slices.Clone(cfg.Tools)
@@ -278,6 +301,9 @@ func (a *Adapter) RunTurn(ctx context.Context, sessionID, prompt string, schema 
 	}
 
 	message := prompt
+	if a.policy != nil && a.policy.Mode == harness.ModePlan {
+		message = "Plan mode: inspect the project if needed, then return a plan for the request. Leave implementation for a later turn.\n\n" + message
+	}
 	if len(schema) > 0 {
 		var parsed any
 		if err := json.Unmarshal(schema, &parsed); err != nil {

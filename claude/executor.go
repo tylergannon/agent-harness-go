@@ -6,10 +6,12 @@ import (
 
 	claudeagent "github.com/tylergannon/claude-agent-sdk-go"
 
+	"github.com/tylergannon/agent-harness"
 	"github.com/tylergannon/agent-harness/internal/checkpoint"
 )
 
 type savedSession struct {
+	Execution                          *harness.ExecutionPolicy `json:",omitempty"`
 	TextOnly                           bool
 	UserConfiguration                  bool
 	Mode                               *claudeagent.PermissionMode `json:",omitempty"`
@@ -25,7 +27,7 @@ func (a *adapter) SaveSession(_ context.Context, id, path string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return checkpoint.Write(path, savedSession{ID: id, Model: s.model, Effort: s.effort, Workdir: s.workdir, Parent: s.parent, Fresh: s.fresh, Mode: &a.permissionMode, TextOnly: a.textOnly, UserConfiguration: a.userConfiguration})
+	return checkpoint.Write(path, savedSession{Execution: a.policy, ID: id, Model: s.model, Effort: s.effort, Workdir: s.workdir, Parent: s.parent, Fresh: s.fresh, Mode: &a.permissionMode, TextOnly: a.textOnly, UserConfiguration: a.userConfiguration})
 }
 
 // LoadSession rebuilds adapter routing without starting or replaying a turn.
@@ -34,7 +36,8 @@ func (a *adapter) LoadSession(_ context.Context, path string, closing bool) (str
 	if err := checkpoint.Read(path, &saved); err != nil {
 		return "", err
 	}
-	if !closing && saved.Mode != nil && (*saved.Mode != a.permissionMode || saved.TextOnly != a.textOnly || saved.UserConfiguration != a.userConfiguration) {
+	legacyPolicyDiffers := saved.Execution == nil && saved.Mode != nil && (*saved.Mode != a.permissionMode || saved.TextOnly != a.textOnly || saved.UserConfiguration != a.userConfiguration)
+	if !closing && (!harness.SameLimits(saved.Execution, a.policy) || legacyPolicyDiffers) {
 		return "", errors.New("claude: session permissions differ from saved checkpoint")
 	}
 	a.mu.Lock()

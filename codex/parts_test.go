@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -81,6 +82,41 @@ func TestReadTurnLateCompletionCannotReplaceFinalAnswer(t *testing.T) {
 				t.Fatalf("answer=%q, error=%v", answer, err)
 			}
 		})
+	}
+}
+
+func TestNativePlanIsTheAnswer(t *testing.T) {
+	ch := make(chan rpcMessage, 4)
+	var saved nativeTurn
+	for _, value := range []struct{ method, body string }{
+		{"item/completed", `"item":{"id":"commentary","type":"agentMessage","phase":"commentary","text":"I will inspect the file"}`},
+		{"item/plan/delta", `"itemId":"plan","delta":"The plan"`},
+		{"item/completed", `"item":{"id":"plan","type":"plan","text":"The plan"}`},
+		{"turn/completed", `"turn":{"id":"turn","status":"completed"}`},
+	} {
+		params := json.RawMessage(`{"threadId":"thread","turnId":"turn",` + value.body + `}`)
+		ch <- rpcMessage{Method: value.method, Params: params}
+		if value.method == "item/completed" {
+			var envelope struct{ Item json.RawMessage }
+			if err := json.Unmarshal(params, &envelope); err != nil {
+				t.Fatal(err)
+			}
+			saved.Items = append(saved.Items, envelope.Item)
+		}
+	}
+	var streamed bool
+	p := newProjector("thread", "turn", "model", func(event harness.Event) error {
+		if event.Type == "session.text.delta" && strings.Contains(string(event.Data), "The plan") {
+			streamed = true
+		}
+		return nil
+	})
+	answer, err := readTurn(t.Context(), &connection{readDone: make(chan struct{})}, ch, "thread", "turn", p)
+	if err != nil || answer != "The plan" || !streamed {
+		t.Fatalf("answer=%q streamed=%t error=%v", answer, streamed, err)
+	}
+	if answer, final := nativeAnswer(saved); answer != "The plan" || !final {
+		t.Fatalf("recovered answer=%q final=%t", answer, final)
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"github.com/tylergannon/agent-harness/codex"
 	pitools "github.com/tylergannon/agent-harness/internal/pi/session"
 	"github.com/tylergannon/agent-harness/pi"
+	"github.com/tylergannon/agent-harness/providers"
 	claudeagent "github.com/tylergannon/claude-agent-sdk-go"
 )
 
@@ -28,7 +29,31 @@ type permissions struct {
 	ClaudeTextOnly, AgySandbox, AgySkip        bool
 }
 
+var legacyFlags = []string{
+	"codex-sandbox", "claude-permission", "claude-text-only", "pi-tools",
+	"agy-mode", "agy-sandbox", "agy-skip-tool-approval",
+}
+
 func (s session) adapter(dir string) (retainedAdapter, error) {
+	if s.Provider == "pi" && s.Effort != "" {
+		return nil, errors.New("Pi does not support --effort")
+	}
+	if s.Provider == "agy" {
+		// Fully qualified Antigravity IDs select their own effort.
+		if i := strings.LastIndex(s.Model, "-"); s.Effort != "" && i >= 0 {
+			suffix := s.Model[i+1:]
+			if slices.Contains([]string{"low", "medium", "high", "xhigh", "max"}, suffix) && suffix != s.Effort {
+				return nil, fmt.Errorf("--effort %s conflicts with model %s", s.Effort, s.Model)
+			}
+		}
+	}
+	if s.Execution != nil {
+		a, err := providers.New(s.Provider, providers.Options{Execution: *s.Execution, SessionDir: dir})
+		if err != nil {
+			return nil, err
+		}
+		return a.(retainedAdapter), nil
+	}
 	p := s.Policy
 	var a harness.Adapter
 	switch s.Provider {
@@ -49,9 +74,6 @@ func (s session) adapter(dir string) (retainedAdapter, error) {
 		}
 		a = claude.New(claudeagent.PermissionMode(p.ClaudeMode), opts...)
 	case "pi":
-		if s.Effort != "" {
-			return nil, errors.New("Pi does not support --effort")
-		}
 		var names []string
 		switch p.PiTools {
 		case "default":
@@ -67,13 +89,6 @@ func (s session) adapter(dir string) (retainedAdapter, error) {
 		}
 		a = pi.New(pi.Config{Tools: names, SessionDir: dir})
 	case "agy":
-		// Fully qualified Antigravity IDs select their own effort.
-		if i := strings.LastIndex(s.Model, "-"); s.Effort != "" && i >= 0 {
-			suffix := s.Model[i+1:]
-			if slices.Contains([]string{"low", "medium", "high", "xhigh", "max"}, suffix) && suffix != s.Effort {
-				return nil, fmt.Errorf("--effort %s conflicts with model %s", s.Effort, s.Model)
-			}
-		}
 		if !slices.Contains([]string{"", "plan", "auto", "accept-edits"}, p.AgyMode) {
 			return nil, fmt.Errorf("unknown Antigravity mode %q", p.AgyMode)
 		}

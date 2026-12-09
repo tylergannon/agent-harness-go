@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 
+	"github.com/tylergannon/agent-harness"
 	"github.com/tylergannon/agent-harness/internal/checkpoint"
 )
 
 type savedSession struct {
-	Sandbox                    *Sandbox `json:",omitempty"`
+	Execution                  *harness.ExecutionPolicy `json:",omitempty"`
+	Sandbox                    *Sandbox                 `json:",omitempty"`
 	ID, Model, Effort, Workdir string
 }
 
@@ -18,7 +20,7 @@ func (a *adapter) SaveSession(_ context.Context, id, path string) error {
 	if err != nil {
 		return err
 	}
-	return checkpoint.Write(path, savedSession{&a.sandbox, id, s.model, s.effort, s.workdir})
+	return checkpoint.Write(path, savedSession{a.execution, &a.sandbox, id, s.model, s.effort, s.workdir})
 }
 
 // LoadSession rebuilds adapter routing without starting or replaying a turn.
@@ -27,7 +29,7 @@ func (a *adapter) LoadSession(ctx context.Context, path string, closing bool) (s
 	if err := checkpoint.Read(path, &saved); err != nil {
 		return "", err
 	}
-	if !closing && saved.Sandbox != nil && (*saved.Sandbox != a.sandbox) {
+	if !closing && (!harness.SameLimits(saved.Execution, a.execution) || (saved.Sandbox != nil && *saved.Sandbox != a.sandbox)) {
 		return "", errors.New("codex: session permissions differ from saved checkpoint")
 	}
 	if closing {

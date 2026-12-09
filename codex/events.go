@@ -152,7 +152,7 @@ func (p *projector) itemStarted(params json.RawMessage) error {
 		return nil
 	}
 	if (item.kind == "reasoning" && p.parts["reasoning\x00"+item.id] != nil) ||
-		(item.kind == "agentMessage" && p.parts["text\x00"+item.id] != nil) {
+		(item.isAnswer() && p.parts["text\x00"+item.id] != nil) {
 		return nil // a delta or earlier start already introduced this item
 	}
 	if p.streamed && (!isTool(item.kind) || p.responseCallsSettled()) {
@@ -164,7 +164,7 @@ func (p *projector) itemStarted(params json.RawMessage) error {
 		return err
 	}
 	switch {
-	case item.kind == "agentMessage":
+	case item.isAnswer():
 		_, err := p.contentPart("text", item.id, p.nativeRef(params))
 		return err
 	case item.kind == "reasoning":
@@ -321,7 +321,7 @@ func (p *projector) itemCompleted(params json.RawMessage) (string, bool, error) 
 	}
 	ref := p.nativeRef(params)
 	switch {
-	case item.kind == "agentMessage":
+	case item.isAnswer():
 		text, _ := item.value["text"].(string)
 		err := p.completePart("text", item.id, text, ref)
 		return text, true, err
@@ -644,6 +644,10 @@ type nativeItem struct {
 	kind  string
 	value map[string]any
 }
+
+func (i nativeItem) isAnswer() bool { return isAnswerItem(i.kind) }
+
+func isAnswerItem(kind string) bool { return kind == "agentMessage" || kind == "plan" }
 
 func decodeItem(params json.RawMessage) (nativeItem, bool) {
 	var envelope struct {
