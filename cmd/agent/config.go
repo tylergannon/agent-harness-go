@@ -6,27 +6,25 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
+
+	"github.com/tylergannon/agent-harness/pi"
 	"strings"
 
 	"github.com/tylergannon/agent-harness/internal/checkpoint"
 	"github.com/tylergannon/agent-harness/modelcatalog"
 )
 
-const diffusionURL = "https://router.diffusion.io/v1"
-
 type userConfig struct {
-	Default   string                  `json:"default"`
-	Providers map[string]string       `json:"providers"`
-	Callers   map[string]string       `json:"callers"`
-	Roles     map[string]roleConfig   `json:"roles"`
-	Aliases   map[string]string       `json:"aliases"`
-	Router    string                  `json:"router"`
-	Routers   map[string]routerConfig `json:"routers"`
+	Default   string                `json:"default"`
+	Providers map[string]string     `json:"providers"`
+	Callers   map[string]string     `json:"callers"`
+	Roles     map[string]roleConfig `json:"roles"`
+	Aliases   map[string]string     `json:"aliases"`
+	Router    string                `json:"router"`
+	Routers   map[string]pi.Router  `json:"routers"`
 }
 
 type roleConfig struct {
@@ -34,14 +32,7 @@ type roleConfig struct {
 	Effort string `json:"effort,omitempty"`
 }
 
-type routerConfig struct {
-	BaseURL       string `json:"baseURL"`
-	APIKeyEnv     string `json:"apiKeyEnv"`
-	ContextWindow int    `json:"contextWindow,omitempty"`
-	MaxTokens     int    `json:"maxTokens,omitempty"`
-}
-
-var builtInRouter = routerConfig{BaseURL: diffusionURL, APIKeyEnv: "DIFFUSION_API_KEY"}
+var builtInRouter = pi.Router{BaseURL: pi.DiffusionURL, APIKeyEnv: "DIFFUSION_API_KEY"}
 
 func starterConfig() userConfig {
 	return userConfig{
@@ -57,7 +48,7 @@ func starterConfig() userConfig {
 		},
 		Aliases: map[string]string{},
 		Router:  "diffusion",
-		Routers: map[string]routerConfig{"diffusion": builtInRouter},
+		Routers: map[string]pi.Router{"diffusion": builtInRouter},
 	}
 }
 
@@ -196,8 +187,8 @@ func (c userConfig) validate() error {
 		if err := validateName("router name", name); err != nil {
 			return err
 		}
-		if err := router.validate(field); err != nil {
-			return err
+		if err := router.Validate(); err != nil {
+			return fmt.Errorf("%s.%w", field, err)
 		}
 	}
 	if c.Router != "" && c.Router != "diffusion" {
@@ -211,25 +202,6 @@ func (c userConfig) validate() error {
 func validateName(field, name string) error {
 	if name == "" || strings.ContainsAny(name, " \t\r\n\x00") {
 		return fmt.Errorf("%s must be nonblank and contain no whitespace", field)
-	}
-	return nil
-}
-
-var envName = regexp.MustCompile("^[A-Za-z_][A-Za-z0-9_]*$")
-
-func (r routerConfig) validate(field string) error {
-	u, err := url.Parse(r.BaseURL)
-	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || strings.Contains(r.BaseURL, "#") {
-		return fmt.Errorf("%s.baseURL must be an absolute URL without credentials, query, or fragment", field)
-	}
-	if u.Scheme != "https" && !(u.Scheme == "http" && slices.Contains([]string{"localhost", "127.0.0.1", "::1"}, u.Hostname())) {
-		return fmt.Errorf("%s.baseURL requires HTTPS or loopback HTTP", field)
-	}
-	if !envName.MatchString(r.APIKeyEnv) {
-		return fmt.Errorf("%s.apiKeyEnv must name an environment variable", field)
-	}
-	if r.ContextWindow < 0 || r.MaxTokens < 0 || (r.ContextWindow != 0 && r.MaxTokens > r.ContextWindow) {
-		return fmt.Errorf("%s.contextWindow and %s.maxTokens must describe positive limits when supplied, with maxTokens at most contextWindow", field, field)
 	}
 	return nil
 }

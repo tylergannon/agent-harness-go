@@ -62,7 +62,7 @@ The state root is --state-dir, then AGENT_STATE_DIR, then ~/.agent.
 Paste the continuation command from stderr to start the next turn.
 
 Codex, Claude Code, and Antigravity need their installed, authenticated CLIs.
-Pi uses DIFFUSION_API_KEY and runs in this process.`,
+Pi runs in this process. Use --router and --api-key-env for other gateways.`,
 		Example: `  agent --model sonnet 'Review this diff.'
   agent --explain --role df-sprint-plan/claude
   agent --provider codex --model luna --workdir ./project --mode plan 'Find the entry point.'
@@ -87,6 +87,8 @@ Pi uses DIFFUSION_API_KEY and runs in this process.`,
 	f.StringVar(&opt.workdir, "workdir", ".", "Working directory for a new session")
 	f.StringVar(&opt.provider, "provider", "", "Provider for a new session (codex, codex-app-server, claude, pi, or agy)")
 	f.StringVar(&opt.model, "model", "", "Model alias or native ID for a new session")
+	f.StringVar(&opt.router, "router", "", "Pi router profile or one-off base URL")
+	f.StringVar(&opt.keyEnv, "api-key-env", "", "Environment variable for a Pi router credential")
 	f.StringVar(&opt.role, "role", "", "Role in ~/.agent/config.json")
 	f.BoolVar(&opt.createConfig, "create-config", false, "Create ~/.agent/config.json with editable defaults")
 	f.BoolVar(&opt.explain, "explain", false, "Print the fresh model selection as JSON without dispatch")
@@ -124,7 +126,7 @@ var version string
 func executeRunPrompt(ctx context.Context, f *pflag.FlagSet, opt options, args []string, out, diag io.Writer) error {
 	opt.set = map[string]bool{}
 	f.Visit(func(v *pflag.Flag) { opt.set[v.Name] = true })
-	for _, n := range []string{"state-dir", "resume", "close", "provider", "model", "workdir", "role"} {
+	for _, n := range []string{"state-dir", "resume", "close", "provider", "model", "workdir", "role", "router", "api-key-env"} {
 		if opt.set[n] && strings.TrimSpace(f.Lookup(n).Value.String()) == "" {
 			return fmt.Errorf("--%s requires a value", n)
 		}
@@ -148,8 +150,12 @@ func executeRunPrompt(ctx context.Context, f *pflag.FlagSet, opt options, args [
 		}
 		return json.NewEncoder(out).Encode(explanation)
 	}
-	if opt.resume != "" && opt.role != "" {
-		return errors.New("--role applies to new sessions; resume retains the saved selection")
+	if opt.resume != "" {
+		for _, flag := range []string{"role", "router", "api-key-env"} {
+			if opt.set[flag] {
+				return fmt.Errorf("--%s applies to new sessions; resume retains the saved selection", flag)
+			}
+		}
 	}
 	if opt.closeID != "" {
 		for n := range opt.set {
@@ -210,7 +216,7 @@ func executeRunPrompt(ctx context.Context, f *pflag.FlagSet, opt options, args [
 
 type options struct {
 	root, resume, closeID, workdir, provider, model, effort, schema string
-	mode, harnessArgs, role                                         string
+	mode, harnessArgs, role, router, keyEnv                         string
 	createConfig, explain                                           bool
 	timeout                                                         time.Duration
 	policy                                                          permissions

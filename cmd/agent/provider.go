@@ -69,7 +69,7 @@ func (s session) adapter(dir, mode string) (retainedAdapter, error) {
 		a = claude.New(claudeagent.PermissionMode(p.ClaudeMode), opts...)
 	case "pi":
 		if mode != "" {
-			a, err = pi.NewForMode(mode, pi.Config{SessionDir: dir})
+			a, err = pi.NewForMode(mode, pi.Config{SessionDir: dir, Router: s.Router})
 			break
 		}
 		var names []string
@@ -85,7 +85,7 @@ func (s session) adapter(dir, mode string) (retainedAdapter, error) {
 				}
 			}
 		}
-		a = pi.New(pi.Config{Tools: names, SessionDir: dir})
+		a = pi.New(pi.Config{Tools: names, SessionDir: dir, Router: s.Router})
 	case "agy":
 		if mode != "" {
 			a, err = agy.NewForMode(mode, s.HarnessArgs)
@@ -111,7 +111,18 @@ func (s session) validateEffort() error {
 	switch s.Provider {
 	case "pi":
 		return errors.New("Pi does not support --effort")
+	case "codex", "codex-app-server":
+		if !slices.Contains([]string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}, s.Effort) {
+			return fmt.Errorf("unsupported Codex effort %q", s.Effort)
+		}
+	case "claude":
+		if !slices.Contains([]string{"low", "medium", "high", "xhigh", "max"}, s.Effort) {
+			return fmt.Errorf("unsupported Claude effort %q", s.Effort)
+		}
 	case "agy":
+		if !slices.Contains([]string{"low", "medium", "high", "xhigh", "max"}, s.Effort) {
+			return fmt.Errorf("unsupported Antigravity effort %q", s.Effort)
+		}
 		// Fully qualified Antigravity IDs select their own effort.
 		if i := strings.LastIndex(s.Model, "-"); s.Effort != "" && i >= 0 {
 			suffix := s.Model[i+1:]

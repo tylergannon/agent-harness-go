@@ -180,6 +180,9 @@ func Stream(ctx context.Context, m *model.Model, transcript model.TranscriptCont
 				output.StopReason = model.StopError
 			}
 			output.ErrorMessage = err.Error()
+			if options.APIKey != "" {
+				output.ErrorMessage = strings.ReplaceAll(output.ErrorMessage, options.APIKey, "[redacted]")
+			}
 			stream.Push(model.AssistantMessageEvent{Type: model.EventError, Reason: output.StopReason, Error: snapshot()})
 			stream.End()
 		}
