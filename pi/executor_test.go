@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/tylergannon/agent-harness/internal/checkpoint"
 )
 
 func TestExecutorForkHistorySurvivesParentClose(t *testing.T) {
@@ -272,5 +274,18 @@ func TestRetainedModeControlsPiDispatch(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(workspace, "restricted.txt")); !os.IsNotExist(err) {
 		t.Fatalf("plan write reached the filesystem: %v", err)
+	}
+}
+
+func TestLegacyCheckpointDoesNotInheritFreshRouter(t *testing.T) {
+	t.Setenv("DIFFUSION_API_KEY", "")
+	t.Setenv("TEAM_LLM_KEY", "fixture")
+	path := filepath.Join(t.TempDir(), "native.json")
+	if err := checkpoint.Write(path, savedSession{ID: "legacy", Model: "diffusion/fixture"}); err != nil {
+		t.Fatal(err)
+	}
+	a := newAdapter(Config{Router: &Router{BaseURL: "https://fixture.invalid/v1", APIKeyEnv: "TEAM_LLM_KEY"}})
+	if _, err := a.LoadSession(t.Context(), path, false); err == nil || !strings.Contains(err.Error(), "DIFFUSION_API_KEY") {
+		t.Fatalf("legacy checkpoint did not stay on its credential route: %v", err)
 	}
 }

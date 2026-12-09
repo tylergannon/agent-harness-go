@@ -99,10 +99,10 @@ func (a *Adapter) LoadSession(ctx context.Context, path string, closing bool) (s
 		a.mu.Unlock()
 		return saved.ID, nil
 	}
+	// A checkpoint without a router was created through the legacy
+	// Diffusion-compatible path. An adapter's fresh router choice must not
+	// reroute that session's existing conversation.
 	router := saved.Router
-	if router == nil {
-		router = a.config.Router
-	}
 	selected, key, err := a.resolveModel(ctx, router, saved.Model)
 	if err != nil {
 		return "", err
