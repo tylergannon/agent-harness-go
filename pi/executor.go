@@ -18,7 +18,8 @@ type savedSession struct {
 	Tools                                       *[]string `json:",omitempty"`
 	ID, NativeID, Model, Workdir, Root, History string
 	HasHistory                                  bool
-	RetainHistory                               bool `json:",omitempty"`
+	RetainHistory                               bool    `json:",omitempty"`
+	Router                                      *Router `json:",omitempty"`
 }
 
 // SaveSession persists native continuation information for the agent executor.
@@ -77,7 +78,7 @@ func (a *Adapter) SaveSession(_ context.Context, id, path string) error {
 	return checkpoint.Write(path, savedSession{
 		CommonPolicy: a.commonPolicy, Tools: &a.config.Tools, ID: id, NativeID: s.nativeID,
 		Model: s.model, Workdir: s.workdir, Root: root, History: s.session.SessionFile(),
-		HasHistory: checkpoint.Exists(s.session.SessionFile()), RetainHistory: s.retainHistory,
+		HasHistory: checkpoint.Exists(s.session.SessionFile()), RetainHistory: s.retainHistory, Router: s.router,
 	})
 }
 
@@ -98,8 +99,11 @@ func (a *Adapter) LoadSession(ctx context.Context, path string, closing bool) (s
 		a.mu.Unlock()
 		return saved.ID, nil
 	}
-	key := a.config.APIKey()
-	selected, err := a.routerCatalogModel(ctx, modelID(saved.Model), key)
+	router := saved.Router
+	if router == nil {
+		router = a.config.Router
+	}
+	selected, key, err := a.resolveModel(ctx, router, saved.Model)
 	if err != nil {
 		return "", err
 	}
@@ -121,7 +125,7 @@ func (a *Adapter) LoadSession(ctx context.Context, path string, closing bool) (s
 		// requested allowlist before anything can dispatch the next turn.
 		result.Session.SetActiveToolsByName(a.config.Tools)
 	}
-	s := &sessionState{id: saved.ID, nativeID: saved.NativeID, model: saved.Model, workdir: saved.Workdir, retainHistory: saved.RetainHistory, root: saved.Root, session: result.Session}
+	s := &sessionState{id: saved.ID, nativeID: saved.NativeID, model: saved.Model, workdir: saved.Workdir, retainHistory: saved.RetainHistory, root: saved.Root, session: result.Session, router: router}
 	a.mu.Lock()
 	a.sessions[saved.ID] = s
 	a.mu.Unlock()

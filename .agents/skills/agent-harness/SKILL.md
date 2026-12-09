@@ -7,18 +7,33 @@ description: Use the agent-harness CLI to run a prompt with Codex, Claude Code, 
 
 Check `agent --version` and `agent --help`. If the binary is missing, use
 the [installation instructions](../../../README.md#install).
-Use the provider and model the user requested. Pass a native model ID.
+Use the requested model or configured skill role. Inspect its offline
+selection with `agent --explain --model sol` or `agent --explain --role ROLE`.
+Use an exact native ID for a version pin. Start each role in its designated
+worktree and retain the session ID for related turns.
 For Antigravity, check `agy models` and pass the full ID, including any
 effort suffix. Codex, Claude Code, and Antigravity use their authenticated
-native CLIs. Pi reads `DIFFUSION_API_KEY`.
+native CLIs. Pi uses `DIFFUSION_API_KEY` for its built-in Diffusion router.
+For a custom gateway, select a configured router or supply its URL and the
+name of its credential environment variable.
 
 ```sh
-agent --provider codex --model gpt-6-luna --workdir /path/to/project --mode plan 'Plan a change to the entry point.'
+agent --model sonnet 'Review this diff.'
+agent --create-config
+agent 'Summarize this project.'
+agent --role df-sprint-plan/codex --workdir /path/to/project 'Draft a plan.'
+agent --router https://gateway.example/v1 --api-key-env TEAM_LLM_KEY --model team/coder 'Review this diff.'
+agent --model luna --workdir /path/to/project --mode plan 'Plan a change to the entry point.'
 agent --resume SESSION_ID --mode run \
   --output-schema '{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"],"additionalProperties":false}' \
   'Apply the plan and summarize the result.'
 agent --close SESSION_ID
 ```
+
+Setup explicitly creates `~/.agent/config.json`. Repeating it preserves
+existing settings. The file controls shell, caller, provider and role defaults
+and family pins. Fresh runs report their selection on stderr. Resume uses the
+saved selection, including a Pi router's URL and credential variable name.
 
 Put flags before the single quoted prompt. Start in the intended worktree
 and use the default run mode for coding. Pass `--mode plan` to inspect and

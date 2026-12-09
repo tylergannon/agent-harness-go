@@ -40,6 +40,9 @@ type Config struct {
 	Tools    []string
 	Endpoint string
 	APIKey   func() string
+	// Router opts into a retained endpoint and an environment credential.
+	// Endpoint and APIKey remain available for legacy library callers.
+	Router *Router
 }
 
 // Adapter is the native, in-process Pi harness adapter.
@@ -76,8 +79,9 @@ func newAdapter(cfg Config) *Adapter {
 	if cfg.Endpoint == "" {
 		cfg.Endpoint = config.DefaultDiffusionBaseURL
 	}
-	if cfg.APIKey == nil {
-		cfg.APIKey = func() string { return os.Getenv("DIFFUSION_API_KEY") }
+	if cfg.Router != nil {
+		router := *cfg.Router
+		cfg.Router = &router
 	}
 	return &Adapter{sessions: map[string]*sessionState{}, config: cfg}
 }
@@ -87,6 +91,7 @@ type sessionState struct {
 	root                         string
 	retainHistory                bool
 	session                      *session.Session
+	router                       *Router
 
 	mu      sync.Mutex
 	turnMu  sync.Mutex
@@ -104,9 +109,9 @@ func (a *Adapter) CreateSession(ctx context.Context, modelName, effort, workdir 
 	if strings.TrimSpace(modelName) == "" {
 		return "", errors.New("pi: model is required")
 	}
-	key := a.config.APIKey()
-	if key == "" {
-		return "", errors.New("pi: DIFFUSION_API_KEY is required")
+	selected, key, err := a.resolveModel(ctx, a.config.Router, modelName)
+	if err != nil {
+		return "", err
 	}
 	root, err := os.MkdirTemp(a.config.SessionDir, "gimbal-pi-")
 	if err != nil {
@@ -121,11 +126,6 @@ func (a *Adapter) CreateSession(ctx context.Context, modelName, effort, workdir 
 			return "", fmt.Errorf("pi: create session directory: %w", err)
 		}
 	}
-	selected, err := a.routerCatalogModel(ctx, modelID(modelName), key)
-	if err != nil {
-		cleanup()
-		return "", err
-	}
 	native, err := a.open(ctx, selected, workdir, agentDir, sessionDir, key)
 	if err != nil {
 		cleanup()
@@ -139,7 +139,7 @@ func (a *Adapter) CreateSession(ctx context.Context, modelName, effort, workdir 
 	}
 	s := &sessionState{
 		id: sessionID, nativeID: native.SessionID(), model: modelName,
-		workdir: workdir, root: root, retainHistory: a.config.SessionDir != "", session: native,
+		workdir: workdir, root: root, retainHistory: a.config.SessionDir != "", session: native, router: a.config.Router,
 	}
 	a.mu.Lock()
 	a.sessions[sessionID] = s
@@ -177,6 +177,7 @@ func (a *Adapter) streamFn(key string) model.StreamFunction {
 		if call.APIKey == "" {
 			call.APIKey = key
 		}
+		call.HTTPClient = routerHTTPClient
 		return openai.StreamSimple(ctx, m, transcript, &call)
 	}
 }
@@ -185,14 +186,14 @@ func (a *Adapter) streamFn(key string) model.StreamFunction {
 // authenticated /models catalog so the session uses the router's real context
 // and output limits, vision/reasoning flags, ThinkingLevelMap and Compat. An
 // id the router does not advertise keeps Pi's conservative built-in entry.
-func (a *Adapter) routerCatalogModel(ctx context.Context, id, key string) (*model.Model, error) {
-	catalogURL := strings.TrimRight(a.config.Endpoint, "/") + "/models"
+func (a *Adapter) routerCatalogModel(ctx context.Context, endpoint, id, key string) (*model.Model, error) {
+	catalogURL := strings.TrimRight(endpoint, "/") + "/models"
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, catalogURL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("pi: build model catalog request: %w", err)
 	}
 	request.Header.Set("Authorization", "Bearer "+key)
-	response, err := http.DefaultClient.Do(request)
+	response, err := routerHTTPClient.Do(request)
 	if err != nil {
 		return nil, fmt.Errorf("pi: fetch model catalog: %w", err)
 	}
@@ -204,14 +205,14 @@ func (a *Adapter) routerCatalogModel(ctx context.Context, id, key string) (*mode
 	if err != nil {
 		return nil, fmt.Errorf("pi: read model catalog: %w", err)
 	}
-	catalog, err := config.ParseRouterCatalog(content, a.config.Endpoint)
+	catalog, err := config.ParseRouterCatalog(content, endpoint)
 	if err != nil {
 		return nil, fmt.Errorf("pi: parse model catalog: %w", err)
 	}
 	if selected, ok := catalog.Get(id); ok {
 		return selected, nil
 	}
-	return defaultRouterModel(id, a.config.Endpoint), nil
+	return defaultRouterModel(id, endpoint), nil
 }
 
 // defaultRouterModel is the Pi entry for a router id the catalog does not
@@ -304,7 +305,11 @@ func (a *Adapter) RunTurn(ctx context.Context, sessionID, prompt string, schema 
 		message += "\n\nReturn one JSON value matching this JSON Schema. Do not wrap it in Markdown fences.\n" + string(raw)
 	}
 
-	run := newTurn(sessionID, modelID(s.model), onEvent)
+	id := s.model
+	if s.router == nil || s.router.IsDiffusion() {
+		id = modelID(id)
+	}
+	run := newTurn(sessionID, id, onEvent)
 	s.mu.Lock()
 	s.active = run
 	s.mu.Unlock()
@@ -435,7 +440,7 @@ func (a *Adapter) Fork(ctx context.Context, sessionID string) (string, error) {
 	}
 	s := &sessionState{
 		id: childID, nativeID: child.SessionID(), model: parent.model,
-		workdir: parent.workdir, session: child,
+		workdir: parent.workdir, session: child, router: parent.router,
 	}
 	a.mu.Lock()
 	a.sessions[childID] = s

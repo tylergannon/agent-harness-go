@@ -157,7 +157,7 @@ func TestRouterCatalogModelUsesRouterMetadata(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { serveRouterModels(w, r) }))
 	defer server.Close()
 	a := newAdapter(Config{Endpoint: server.URL + "/v1", APIKey: func() string { return "fake-router-key" }})
-	m, err := a.routerCatalogModel(context.Background(), "glm-5.3-flash", "fake-router-key")
+	m, err := a.routerCatalogModel(context.Background(), a.config.Endpoint, "glm-5.3-flash", "fake-router-key")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestRouterCatalogModelUsesRouterMetadata(t *testing.T) {
 	if value := m.ThinkingLevelMap[model.ModelThinkingLevel("xhigh")]; value == nil || *value != "max" {
 		t.Fatalf("thinking level map = %+v", m.ThinkingLevelMap)
 	}
-	fallback, err := a.routerCatalogModel(context.Background(), "unknown-model", "fake-router-key")
+	fallback, err := a.routerCatalogModel(context.Background(), a.config.Endpoint, "unknown-model", "fake-router-key")
 	if err != nil {
 		t.Fatal(err)
 	}

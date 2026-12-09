@@ -30,6 +30,9 @@ type permissions struct {
 }
 
 func (s session) adapter(dir, mode string) (retainedAdapter, error) {
+	if err := s.validateEffort(); err != nil {
+		return nil, err
+	}
 	p := s.Policy
 	var a harness.Adapter
 	var err error
@@ -65,11 +68,8 @@ func (s session) adapter(dir, mode string) (retainedAdapter, error) {
 		}
 		a = claude.New(claudeagent.PermissionMode(p.ClaudeMode), opts...)
 	case "pi":
-		if s.Effort != "" {
-			return nil, errors.New("Pi does not support --effort")
-		}
 		if mode != "" {
-			a, err = pi.NewForMode(mode, pi.Config{SessionDir: dir})
+			a, err = pi.NewForMode(mode, pi.Config{SessionDir: dir, Router: s.Router})
 			break
 		}
 		var names []string
@@ -85,15 +85,8 @@ func (s session) adapter(dir, mode string) (retainedAdapter, error) {
 				}
 			}
 		}
-		a = pi.New(pi.Config{Tools: names, SessionDir: dir})
+		a = pi.New(pi.Config{Tools: names, SessionDir: dir, Router: s.Router})
 	case "agy":
-		// Fully qualified Antigravity IDs select their own effort.
-		if i := strings.LastIndex(s.Model, "-"); s.Effort != "" && i >= 0 {
-			suffix := s.Model[i+1:]
-			if slices.Contains([]string{"low", "medium", "high", "xhigh", "max"}, suffix) && suffix != s.Effort {
-				return nil, fmt.Errorf("--effort %s conflicts with model %s", s.Effort, s.Model)
-			}
-		}
 		if mode != "" {
 			a, err = agy.NewForMode(mode, s.HarnessArgs)
 			break
@@ -109,4 +102,34 @@ func (s session) adapter(dir, mode string) (retainedAdapter, error) {
 		return nil, err
 	}
 	return a.(retainedAdapter), nil
+}
+
+func (s session) validateEffort() error {
+	if s.Effort == "" {
+		return nil
+	}
+	switch s.Provider {
+	case "pi":
+		return errors.New("Pi does not support --effort")
+	case "codex", "codex-app-server":
+		if !slices.Contains([]string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}, s.Effort) {
+			return fmt.Errorf("unsupported Codex effort %q", s.Effort)
+		}
+	case "claude":
+		if !slices.Contains([]string{"low", "medium", "high", "xhigh", "max"}, s.Effort) {
+			return fmt.Errorf("unsupported Claude effort %q", s.Effort)
+		}
+	case "agy":
+		if !slices.Contains([]string{"low", "medium", "high", "xhigh", "max"}, s.Effort) {
+			return fmt.Errorf("unsupported Antigravity effort %q", s.Effort)
+		}
+		// Fully qualified Antigravity IDs select their own effort.
+		if i := strings.LastIndex(s.Model, "-"); s.Effort != "" && i >= 0 {
+			suffix := s.Model[i+1:]
+			if slices.Contains([]string{"low", "medium", "high", "xhigh", "max"}, suffix) && suffix != s.Effort {
+				return fmt.Errorf("--effort %s conflicts with model %s", s.Effort, s.Model)
+			}
+		}
+	}
+	return nil
 }

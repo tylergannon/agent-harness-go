@@ -6,6 +6,6 @@ sprints:
     updated: "2026-12-08T21:49:58+00:00"
   - id: SPRINT-0002
     title: Make model selection easy
-    status: planned
+    status: in-progress
     created: "2026-12-09T18:44:51+00:00"
-    updated: "2026-12-09T18:44:51+00:00"
+    updated: "2026-12-09T18:54:15+00:00"

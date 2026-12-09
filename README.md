@@ -32,12 +32,37 @@ Run `agent --version` and `agent --help` to check the installation.
 ## Run a prompt
 
 Install and authenticate the native CLI for Codex, Claude Code, or Antigravity.
-Pi runs in process and reads `DIFFUSION_API_KEY`. Choose a native model ID
-available to your account. The working directory defaults to the directory
-where you start the session.
+Pi runs in process and reads `DIFFUSION_API_KEY` for the built-in Diffusion
+router. The working directory defaults to the directory where you start the
+session.
 
 ```sh
-agent --provider codex --model gpt-6-luna --workdir ./project \
+agent --model sonnet 'Review this diff.'
+agent --create-config
+agent 'Summarize this project.'
+agent --provider claude 'Review this diff.'
+agent --explain --role df-sprint-plan/claude
+```
+
+Setup creates `~/.agent/config.json` with editable defaults, independent of
+the session state directory. Rerunning setup leaves the file intact. Model
+shorthands like `sonnet`, `claude-sonnet`, and `sol` use the offline catalog.
+Use a versioned shorthand like `sonnet-5.5` or an exact native ID to pin a
+version. The `aliases` object can pin an unversioned family to a native ID.
+
+Fresh model precedence is the explicit model, role, provider default,
+caller default, then shell default. `--provider` selects the route.
+`--effort` overrides the selected role's effort. Harness-started turns
+carry their own caller identity into nested invocations. External calls
+with both Codex and Claude markers use the shell default.
+`--explain` reports the selection and its sources as JSON without
+authenticating or opening a session. Provider access is checked on the
+first real turn. A fresh dispatch prints the same JSON on stderr after
+`Selection: `. It describes the Harness selection before any native arguments
+from `--harness-args` are applied.
+
+```sh
+agent --provider codex --model luna --workdir ./project \
   --state-dir "$HOME/agent-state" --mode plan 'Plan a change to the entry point.'
 agent --state-dir "$HOME/agent-state" --resume SESSION_ID --mode run \
   --output-schema '{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"],"additionalProperties":false}' \
@@ -99,6 +124,25 @@ separate session without overrides for planning.
 
 Set `--effort` when the provider accepts a separate reasoning level. When an
 Antigravity model ID already includes the level, pass that exact ID by itself.
+
+## Use a Chat Completions gateway
+
+Choose a configured Pi router name or pass a one-off API base URL and its
+credential variable. Custom gateways use an exact model ID and need only
+streaming bearer-authenticated Chat Completions with standard function tools.
+
+```sh
+agent --router https://gateway.example/v1 --api-key-env TEAM_LLM_KEY \
+  --model team/coder --workdir ./project 'Summarize this tree.'
+```
+
+In `~/.agent/config.json`, add a profile under `routers` with `baseURL` and
+`apiKeyEnv`. Set the top-level `router` to use that profile for Pi by default.
+Custom profiles can also set `contextWindow` and `maxTokens`. The defaults are
+8,192 context tokens and up to 1,024 output tokens. Use HTTPS for remote
+endpoints. Loopback fixtures can use HTTP. New sessions retain the selected
+endpoint, model and credential variable. Resume reads the current value at
+that variable. Close requires no key and makes no router request.
 
 ## Use the Go library
 
