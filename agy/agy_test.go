@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	harness "github.com/tylergannon/agent-harness"
+	harness "github.com/tylergannon/agent-harness-go"
 )
 
 func TestAdapterCreatesResumesStructuresAndTranslates(t *testing.T) {

@@ -130,7 +130,7 @@ Choose the live alternate gateway during implementation. Revisit project-scoped 
 
 ## Execution results
 
-[Agent Harness v0.4.1](https://github.com/tylergannon/agent-harness/releases/tag/v0.4.1) includes the shared model catalog and router-aware CLI. [Gimbal revision 3501ec0d](https://github.com/tylergannon/gimbal/commit/3501ec0d61e1bd476a98d818ee5365c5b2eb7a90) imports that version and generates its own price table. The Linux archives and signed, notarized macOS archive were published. The macOS checksum matches the Homebrew cask.
+[Agent Harness v0.4.1](https://github.com/tylergannon/agent-harness-go/releases/tag/v0.4.1) includes the shared model catalog and router-aware CLI. [Gimbal revision 3501ec0d](https://github.com/tylergannon/gimbal/commit/3501ec0d61e1bd476a98d818ee5365c5b2eb7a90) imports that version and generates its own price table. The Linux archives and signed, notarized macOS archive were published. The macOS checksum matches the Homebrew cask.
 
 The clean-home CLI ran an explicit Sonnet call before setup and a bare Sol call after setup. A nested Codex call selected its configured Opus default. A session opened by v0.3.0 recalled its original value under v0.4.1 after an alias edit. The gateway fixture exercised credential rotation and missing-key handling. A live Groq session using `qwen/qwen3.8-27b` completed a streamed read and separate-process recall. See the [qualification worklog](../../ephemeral/worklog/202612091254-model-selection-qualification.md) for measurements.
 

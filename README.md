@@ -13,7 +13,7 @@ On Apple silicon, install the signed and notarized binary with Homebrew.
 brew install --cask tylergannon/agent-harness/agent-harness
 ```
 
-The [GitHub releases](https://github.com/tylergannon/agent-harness/releases)
+The [GitHub releases](https://github.com/tylergannon/agent-harness-go/releases)
 provide `agent` for Linux (amd64 and arm64) and macOS (arm64), with SHA-256
 checksums. Extract the archive for your platform and put `agent` on your
 `PATH`.
@@ -21,7 +21,7 @@ checksums. Extract the archive for your platform and put `agent` on your
 With Go 1.27.2 or newer, install from the module or from a local checkout.
 
 ```sh
-go install github.com/tylergannon/agent-harness/cmd/agent@latest
+go install github.com/tylergannon/agent-harness-go/cmd/agent@latest
 # In this checkout
 go install ./cmd/agent
 ```
@@ -147,7 +147,7 @@ that variable. Close requires no key and makes no router request.
 ## Use the Go library
 
 ```sh
-go get github.com/tylergannon/agent-harness
+go get github.com/tylergannon/agent-harness-go
 ```
 
 Each provider implements `harness.Adapter` and owns its native session,
@@ -162,8 +162,8 @@ import (
     "fmt"
     "time"
 
-    "github.com/tylergannon/agent-harness"
-    "github.com/tylergannon/agent-harness/codex"
+    "github.com/tylergannon/agent-harness-go"
+    "github.com/tylergannon/agent-harness-go/codex"
 )
 
 func ask(ctx context.Context, model, directory, prompt string) (text string, err error) {

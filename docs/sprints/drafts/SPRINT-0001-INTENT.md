@@ -2,7 +2,7 @@
 
 ## Seed
 
-Plan a fresh implementation of the Agent Harness CLI configuration on current `main`, using [PR #5](https://github.com/tylergannon/agent-harness/pull/5) as prior work. Give callers a predictable default coding experience and one way to enter and leave an enforced inspection-only plan mode across supported providers. Keep one `--harness-args` string for native options. Plan for `codex` using `codex exec --json` and `codex-app-server` using the existing RPC adapter. The two may share private implementation. Preserve the Go API and existing sessions. Propose an executable sprint boundary and a concrete first acceptance milestone.
+Plan a fresh implementation of the Agent Harness CLI configuration on current `main`, using [PR #5](https://github.com/tylergannon/agent-harness-go/pull/5) as prior work. Give callers a predictable default coding experience and one way to enter and leave an enforced inspection-only plan mode across supported providers. Keep one `--harness-args` string for native options. Plan for `codex` using `codex exec --json` and `codex-app-server` using the existing RPC adapter. The two may share private implementation. Preserve the Go API and existing sessions. Propose an executable sprint boundary and a concrete first acceptance milestone.
 
 ## Planning Lanes
 
