@@ -13,15 +13,23 @@ effort suffix. Codex, Claude Code, and Antigravity use their authenticated
 native CLIs. Pi reads `DIFFUSION_API_KEY`.
 
 ```sh
-agent --provider codex --model gpt-6-luna --workdir /path/to/project 'Explain the entry point.'
-agent --resume SESSION_ID --output-schema '{"type":"string"}' 'Summarize the previous answer.'
+agent --provider codex --model gpt-6-luna --workdir /path/to/project --mode plan 'Plan a change to the entry point.'
+agent --resume SESSION_ID --mode run \
+  --output-schema '{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"],"additionalProperties":false}' \
+  'Apply the plan and summarize the result.'
 agent --close SESSION_ID
 ```
 
 Put flags before the single quoted prompt. Start in the intended worktree
-and use the narrowest provider permissions that cover the task. Codex starts
-read-only. Pi starts with tools disabled. Antigravity uses its configured
-native policy when overrides are omitted. See `agent --help` for controls.
+and use the default run mode for coding. Pass `--mode plan` to inspect and
+plan with writes prevented. The last confirmed mode carries over on resume. Pass
+`--mode` on a resume to switch modes in the same native session.
+
+Use `codex` for direct execution or `codex-app-server` for the shared
+daemon. Common `codex-app-server` and `agy` sessions keep hooks, MCP, and
+delegation disabled across mode changes. Use `--harness-args` on a new
+`codex` or `agy` run. Saved arguments carry over and that session can only
+run. Legacy sessions retain their saved permissions.
 
 Read the answer from stdout and the session ID, run paths, and continuation
 command from stderr. Keep the printed continuation command when another turn

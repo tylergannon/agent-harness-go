@@ -3,12 +3,15 @@ package agy
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/tylergannon/agent-harness/internal/checkpoint"
 )
 
 type savedSession struct {
 	Permissions                                *Permissions `json:",omitempty"`
+	Common                                     bool         `json:",omitempty"`
+	ExtraArgs                                  []string     `json:",omitempty"`
 	ID, Model, Effort, Workdir, ConversationID string
 }
 
@@ -20,7 +23,14 @@ func (a *adapter) SaveSession(_ context.Context, id, path string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return checkpoint.Write(path, savedSession{&a.config.permissions, id, s.model, s.effort, s.workdir, s.conversationID})
+	saved := savedSession{
+		ID: id, Model: s.model, Effort: s.effort, Workdir: s.workdir, ConversationID: s.conversationID,
+		Common: a.config.mode != "", ExtraArgs: a.config.extraArgs,
+	}
+	if !saved.Common {
+		saved.Permissions = &a.config.permissions
+	}
+	return checkpoint.Write(path, saved)
 }
 
 // LoadSession rebuilds local routing without replaying a native prompt.
@@ -29,8 +39,13 @@ func (a *adapter) LoadSession(_ context.Context, path string, closing bool) (str
 	if err := checkpoint.Read(path, &saved); err != nil {
 		return "", err
 	}
-	if !closing && saved.Permissions != nil && (*saved.Permissions != a.config.permissions) {
-		return "", errors.New("agy: session permissions differ from saved checkpoint")
+	if !closing {
+		if saved.Common != (a.config.mode != "") || !slices.Equal(saved.ExtraArgs, a.config.extraArgs) {
+			return "", errors.New("agy: session policy or native arguments differ from saved checkpoint")
+		}
+		if saved.Permissions != nil && *saved.Permissions != a.config.permissions {
+			return "", errors.New("agy: session permissions differ from saved checkpoint")
+		}
 	}
 	a.mu.Lock()
 	a.sessions[saved.ID] = &session{model: saved.Model, effort: saved.Effort, workdir: saved.Workdir, conversationID: saved.ConversationID}

@@ -44,15 +44,32 @@ type Config struct {
 
 // Adapter is the native, in-process Pi harness adapter.
 type Adapter struct {
-	mu       sync.Mutex
-	sessions map[string]*sessionState
-	config   Config
+	mu           sync.Mutex
+	sessions     map[string]*sessionState
+	config       Config
+	commonPolicy bool
 }
 
 var _ harness.Adapter = (*Adapter)(nil)
 
 // New returns a Pi harness adapter.
 func New(cfg Config) harness.Adapter { return newAdapter(cfg) }
+
+// NewForMode selects the CLI coding policy and reapplies its tool set
+// when resuming a retained transcript.
+func NewForMode(mode string, cfg Config) (harness.Adapter, error) {
+	switch mode {
+	case "run":
+		cfg.Tools = session.DefaultActiveToolNames
+	case "plan":
+		cfg.Tools = []string{"read", "grep", "find", "ls"}
+	default:
+		return nil, fmt.Errorf("pi: invalid execution mode %q", mode)
+	}
+	a := newAdapter(cfg)
+	a.commonPolicy = true
+	return a, nil
+}
 
 func newAdapter(cfg Config) *Adapter {
 	cfg.Tools = slices.Clone(cfg.Tools)

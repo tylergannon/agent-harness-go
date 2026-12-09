@@ -2,13 +2,14 @@ package pi
 
 import (
 	"context"
-	"slices"
-
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -156,4 +157,120 @@ func TestReadOnlyToolSelectionSurvivesForkAndReload(t *testing.T) {
 	}
 	defer b.Close(ctx, id)
 	assertTools(b, id)
+}
+
+func TestRetainedModeControlsPiDispatch(t *testing.T) {
+	const model = "diffusion/deepseek-4.1-flash"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if serveRouterModels(w, r) {
+			return
+		}
+		var body struct {
+			Messages []struct {
+				Role    string
+				Content json.RawMessage
+			}
+			Tools []struct {
+				Function struct{ Name string }
+			}
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			http.Error(w, "unexpected model request", http.StatusBadRequest)
+			return
+		}
+		var prompt string
+		for _, message := range body.Messages {
+			if message.Role == "user" {
+				if json.Unmarshal(message.Content, &prompt) != nil {
+					var parts []struct{ Text string }
+					if json.Unmarshal(message.Content, &parts) == nil && len(parts) != 0 {
+						prompt = parts[0].Text
+					}
+				}
+			}
+		}
+		plan := prompt == "restricted"
+		tools := []string{}
+		for _, tool := range body.Tools {
+			tools = append(tools, tool.Function.Name)
+		}
+		want := []string{"bash", "edit", "read", "write"}
+		if plan {
+			want = []string{"find", "grep", "ls", "read"}
+		}
+		slices.Sort(tools)
+		if !slices.Equal(tools, want) {
+			t.Errorf("%s inventory = %v, want %v", prompt, tools, want)
+		}
+		if last := body.Messages[len(body.Messages)-1]; last.Role == "tool" {
+			if got := strings.Contains(string(last.Content), "Tool write not found"); got != plan {
+				t.Errorf("%s dispatch result = %q", prompt, last.Content)
+			}
+			writeFakeCompletion(w, "done", 1)
+			return
+		}
+		args, _ := json.Marshal(map[string]string{"path": prompt + ".txt", "content": "written"})
+		call := map[string]any{"index": 0, "id": "write-" + prompt, "type": "function",
+			"function": map[string]string{"name": "write", "arguments": string(args)}}
+		chunk := map[string]any{"id": "completion-" + prompt, "object": "chat.completion.chunk",
+			"model": "deepseek-4.1-flash", "created": 1, "choices": []any{map[string]any{
+				"index": 0, "delta": map[string]any{"role": "assistant", "tool_calls": []any{call}}, "finish_reason": "tool_calls",
+			}}}
+		raw, _ := json.Marshal(chunk)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", raw)
+	}))
+	defer server.Close()
+
+	workspace := t.TempDir()
+	nativePath := filepath.Join(t.TempDir(), "native.json")
+	cfg := Config{Endpoint: server.URL + "/v1", APIKey: func() string { return "fake-router-key" }, SessionDir: t.TempDir()}
+	ctx := t.Context()
+	var nativeID string
+	turn := func(mode, prompt string) {
+		t.Helper()
+		a, err := NewForMode(mode, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		adapter := a.(*Adapter)
+		var id string
+		if nativeID == "" {
+			id, err = adapter.CreateSession(ctx, model, "", workspace)
+		} else {
+			id, err = adapter.LoadSession(ctx, nativePath, false)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		state, err := adapter.session(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if nativeID != "" && state.nativeID != nativeID {
+			t.Fatal("native conversation changed")
+		}
+		nativeID = state.nativeID
+		if result, err := adapter.RunTurn(ctx, id, prompt, nil, nil); err != nil || string(result.Output) != `"done"` {
+			t.Fatalf("%s output = %s, %v", prompt, result.Output, err)
+		}
+		if err := adapter.SaveSession(ctx, id, nativePath); err != nil {
+			t.Fatal(err)
+		}
+		if err := adapter.DetachSession(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	turn("run", "initial")
+	turn("plan", "restricted")
+	turn("run", "restored")
+	for _, name := range []string{"initial.txt", "restored.txt"} {
+		if value, err := os.ReadFile(filepath.Join(workspace, name)); err != nil || string(value) != "written" {
+			t.Errorf("%s = %q, %v", name, value, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(workspace, "restricted.txt")); !os.IsNotExist(err) {
+		t.Fatalf("plan write reached the filesystem: %v", err)
+	}
 }

@@ -14,6 +14,7 @@ import (
 )
 
 type savedSession struct {
+	CommonPolicy                                bool      `json:",omitempty"`
 	Tools                                       *[]string `json:",omitempty"`
 	ID, NativeID, Model, Workdir, Root, History string
 	HasHistory                                  bool
@@ -73,7 +74,11 @@ func (a *Adapter) SaveSession(_ context.Context, id, path string) error {
 		keep = true
 		_ = os.Remove(original)
 	}
-	return checkpoint.Write(path, savedSession{&a.config.Tools, id, s.nativeID, s.model, s.workdir, root, s.session.SessionFile(), checkpoint.Exists(s.session.SessionFile()), s.retainHistory})
+	return checkpoint.Write(path, savedSession{
+		CommonPolicy: a.commonPolicy, Tools: &a.config.Tools, ID: id, NativeID: s.nativeID,
+		Model: s.model, Workdir: s.workdir, Root: root, History: s.session.SessionFile(),
+		HasHistory: checkpoint.Exists(s.session.SessionFile()), RetainHistory: s.retainHistory,
+	})
 }
 
 // LoadSession reopens Pi's Go history and agent without replaying a prompt.
@@ -82,7 +87,9 @@ func (a *Adapter) LoadSession(ctx context.Context, path string, closing bool) (s
 	if err := checkpoint.Read(path, &saved); err != nil {
 		return "", err
 	}
-	if !closing && saved.Tools != nil && ((*saved.Tools == nil) != (a.config.Tools == nil) || !slices.Equal(*saved.Tools, a.config.Tools)) {
+	legacyDiffers := !saved.CommonPolicy && saved.Tools != nil &&
+		((*saved.Tools == nil) != (a.config.Tools == nil) || !slices.Equal(*saved.Tools, a.config.Tools))
+	if !closing && (saved.CommonPolicy != a.commonPolicy || legacyDiffers) {
 		return "", errors.New("pi: session permissions differ from saved checkpoint")
 	}
 	if closing {
@@ -108,6 +115,11 @@ func (a *Adapter) LoadSession(ctx context.Context, path string, closing bool) (s
 	result, err := session.Create(ctx, session.CreateOptions{Cwd: saved.Workdir, Tools: a.config.Tools, AgentDir: filepath.Join(saved.Root, "agent"), SessionManager: manager, Model: selected, StreamFn: a.streamFn(key), APIKey: key})
 	if err != nil {
 		return "", err
+	}
+	if a.commonPolicy {
+		// Native history restores the former tool loadout. Reapply the
+		// requested allowlist before anything can dispatch the next turn.
+		result.Session.SetActiveToolsByName(a.config.Tools)
 	}
 	s := &sessionState{id: saved.ID, nativeID: saved.NativeID, model: saved.Model, workdir: saved.Workdir, retainHistory: saved.RetainHistory, root: saved.Root, session: result.Session}
 	a.mu.Lock()

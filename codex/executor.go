@@ -8,6 +8,7 @@ import (
 )
 
 type savedSession struct {
+	CommonPolicy               bool     `json:",omitempty"`
 	Sandbox                    *Sandbox `json:",omitempty"`
 	ID, Model, Effort, Workdir string
 }
@@ -18,7 +19,7 @@ func (a *adapter) SaveSession(_ context.Context, id, path string) error {
 	if err != nil {
 		return err
 	}
-	return checkpoint.Write(path, savedSession{&a.sandbox, id, s.model, s.effort, s.workdir})
+	return checkpoint.Write(path, savedSession{CommonPolicy: a.mode != "", Sandbox: &a.sandbox, ID: id, Model: s.model, Effort: s.effort, Workdir: s.workdir})
 }
 
 // LoadSession rebuilds adapter routing without starting or replaying a turn.
@@ -27,7 +28,8 @@ func (a *adapter) LoadSession(ctx context.Context, path string, closing bool) (s
 	if err := checkpoint.Read(path, &saved); err != nil {
 		return "", err
 	}
-	if !closing && saved.Sandbox != nil && (*saved.Sandbox != a.sandbox) {
+	if !closing && (saved.CommonPolicy != (a.mode != "") ||
+		(!saved.CommonPolicy && saved.Sandbox != nil && *saved.Sandbox != a.sandbox)) {
 		return "", errors.New("codex: session permissions differ from saved checkpoint")
 	}
 	if closing {

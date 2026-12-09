@@ -11,6 +11,7 @@ import (
 	"github.com/tylergannon/agent-harness/agy"
 	"github.com/tylergannon/agent-harness/claude"
 	"github.com/tylergannon/agent-harness/codex"
+	"github.com/tylergannon/agent-harness/internal/codexexec"
 	pitools "github.com/tylergannon/agent-harness/internal/pi/session"
 	"github.com/tylergannon/agent-harness/pi"
 	claudeagent "github.com/tylergannon/claude-agent-sdk-go"
@@ -28,11 +29,22 @@ type permissions struct {
 	ClaudeTextOnly, AgySandbox, AgySkip        bool
 }
 
-func (s session) adapter(dir string) (retainedAdapter, error) {
+func (s session) adapter(dir, mode string) (retainedAdapter, error) {
 	p := s.Policy
 	var a harness.Adapter
-	switch s.Provider {
-	case "codex":
+	var err error
+	transport := s.Transport
+	if transport == "" {
+		transport = s.Provider
+	}
+	switch transport {
+	case "codex-exec":
+		return codexexec.New(mode == modePlan, s.HarnessArgs)
+	case "codex", "codex-app-server":
+		if mode != "" {
+			a, err = codex.NewForMode(mode)
+			break
+		}
 		modes := map[string]codex.Sandbox{"read-only": codex.ReadOnly, "workspace-write": codex.WorkspaceWrite, "danger-full-access": codex.FullAccess}
 		mode, ok := modes[p.CodexSandbox]
 		if !ok {
@@ -40,6 +52,10 @@ func (s session) adapter(dir string) (retainedAdapter, error) {
 		}
 		a = codex.New(mode)
 	case "claude":
+		if mode != "" {
+			a, err = claude.NewForMode(mode)
+			break
+		}
 		if !slices.Contains([]string{"default", "acceptEdits", "plan", "bypassPermissions", "dontAsk", "auto"}, p.ClaudeMode) {
 			return nil, fmt.Errorf("unknown Claude permission mode %q", p.ClaudeMode)
 		}
@@ -51,6 +67,10 @@ func (s session) adapter(dir string) (retainedAdapter, error) {
 	case "pi":
 		if s.Effort != "" {
 			return nil, errors.New("Pi does not support --effort")
+		}
+		if mode != "" {
+			a, err = pi.NewForMode(mode, pi.Config{SessionDir: dir})
+			break
 		}
 		var names []string
 		switch p.PiTools {
@@ -74,12 +94,19 @@ func (s session) adapter(dir string) (retainedAdapter, error) {
 				return nil, fmt.Errorf("--effort %s conflicts with model %s", s.Effort, s.Model)
 			}
 		}
+		if mode != "" {
+			a, err = agy.NewForMode(mode, s.HarnessArgs)
+			break
+		}
 		if !slices.Contains([]string{"", "plan", "auto", "accept-edits"}, p.AgyMode) {
 			return nil, fmt.Errorf("unknown Antigravity mode %q", p.AgyMode)
 		}
 		a = agy.New(agy.Permissions{Mode: p.AgyMode, Sandbox: p.AgySandbox, SkipToolApproval: p.AgySkip})
 	default:
-		return nil, fmt.Errorf("choose --provider codex, claude, pi or agy (got %q)", s.Provider)
+		return nil, fmt.Errorf("unknown retained provider transport %q", transport)
+	}
+	if err != nil {
+		return nil, err
 	}
 	return a.(retainedAdapter), nil
 }

@@ -31,6 +31,7 @@ const autoCompactWindow = "256000"
 
 // adapter runs Claude Code sessions.
 type adapter struct {
+	commonPolicy      bool
 	permissionMode    claudeagent.PermissionMode
 	userConfiguration bool
 	textOnly          bool
@@ -92,6 +93,23 @@ func New(mode claudeagent.PermissionMode, options ...Option) harness.Adapter {
 		option(a)
 	}
 	return a
+}
+
+// NewForMode selects the CLI coding policy. Plan exposes only native
+// inspection tools and isolates the process from configured capabilities.
+func NewForMode(mode string) (harness.Adapter, error) {
+	var permission claudeagent.PermissionMode
+	switch mode {
+	case "run":
+		permission = claudeagent.PermissionModeBypassAll
+	case "plan":
+		permission = claudeagent.PermissionMode("plan")
+	default:
+		return nil, fmt.Errorf("claude: invalid execution mode %q", mode)
+	}
+	a := New(permission).(*adapter)
+	a.commonPolicy = true
+	return a, nil
 }
 
 // settingSources are the settings a session loads when it is not asking for
@@ -189,8 +207,19 @@ func (a *adapter) RunTurn(ctx context.Context, sessionID, prompt string, schema 
 		}),
 	}
 	extra := map[string]*string{}
+	plan := a.commonPolicy && a.permissionMode == "plan"
 	if !a.userConfiguration || a.textOnly {
-		options = append(options, isolate(extra, a.textOnly)...)
+		options = append(options, isolate(extra, a.textOnly || plan)...)
+	}
+	if a.commonPolicy {
+		settings := `{"sandbox":{"enabled":false}}`
+		if plan {
+			settings = `{"sandbox":{"enabled":false},"disableAllHooks":true}`
+			tools := "Read,Glob,Grep"
+			extra["tools"] = &tools
+			extra["disable-slash-commands"] = nil
+		}
+		extra["settings"] = &settings
 	}
 	nativeSchema, err := completionSchema(schema)
 	if err != nil {

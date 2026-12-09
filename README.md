@@ -38,10 +38,10 @@ where you start the session.
 
 ```sh
 agent --provider codex --model gpt-6-luna --workdir ./project \
-  --state-dir "$HOME/agent-state" 'Explain the entry point.'
-agent --state-dir "$HOME/agent-state" --resume SESSION_ID \
+  --state-dir "$HOME/agent-state" --mode plan 'Plan a change to the entry point.'
+agent --state-dir "$HOME/agent-state" --resume SESSION_ID --mode run \
   --output-schema '{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"],"additionalProperties":false}' \
-  'Summarize your previous answer.'
+  'Implement the plan and summarize the result.'
 agent --state-dir "$HOME/agent-state" --close SESSION_ID
 ```
 
@@ -49,8 +49,9 @@ Put flags before the quoted prompt. Use `--` before a prompt that starts with a 
 The final text or validated JSON goes to stdout. Stderr includes the session
 ID, the session and run paths, and a continuation command for POSIX shells or
 PowerShell. Paste that command with your next prompt to resume.
-Each invocation restores the native conversation, workspace, exact model,
-effort and permissions. Set `--timeout` to bound the operation (default 20
+Each invocation restores the native conversation, workspace, model and effort.
+A common-mode session keeps the last confirmed mode. Pass `--mode` on resume
+to change modes in the same conversation. Set `--timeout` to bound the operation (default 20
 minutes). Interrupting the process requests cancellation of the native turn. The turn
 owner holds the session lock through cleanup and also cancels work if the
 foreground CLI disappears.
@@ -71,12 +72,30 @@ After an abrupt exit, inspect the run records before closing the session. If
 the turn owner died before checkpointing its outcome or native handle, close
 seals the local record and reports that native release is unconfirmed.
 
-| Provider | Initial selection and permissions |
+New sessions default to run mode with coding tools, no Agent Harness sandbox
+and no interactive tool approvals. Managed provider and OS rules still apply.
+Use `--mode plan` for project inspection and a plan with writes prevented.
+Common `codex-app-server` and `agy` sessions keep hooks, MCP, and delegation
+disabled throughout the conversation so the same session can switch to plan.
+
+| Provider | Model selection |
 | --- | --- |
-| `codex` | `--model` takes a Codex model ID. `--codex-sandbox` defaults to `read-only` and also accepts `workspace-write` and `danger-full-access`. |
-| `claude` | Use a Claude model ID. `--claude-permission` selects the native permission mode (default `default`). `--claude-text-only` disables tools. |
-| `pi` | Use a Diffusion Router model ID, e.g. `diffusion/deepseek-4.1-flash`, and set `DIFFUSION_API_KEY`. `--pi-tools` accepts `none` (CLI default), `default` for Pi's normal tools, or a list such as `read,grep`. Pi has no separate effort setting. |
-| `agy` | Use an ID reported by `agy models`. `--agy-mode`, `--agy-sandbox` and `--agy-skip-tool-approval` select independent native controls. Omitted flags use Antigravity’s configured policies. |
+| `codex` | Codex model ID. Uses direct native JSONL execution. |
+| `codex-app-server` | Codex model ID. Uses the shared app-server. |
+| `claude` | Claude Code model ID. |
+| `pi` | Diffusion Router model ID such as `diffusion/deepseek-4.1-flash`. Set `DIFFUSION_API_KEY`. |
+| `agy` | Exact model ID from `agy models`. |
+
+Sessions created before this change retain their transport and permissions.
+Previously saved `codex` sessions continue through app-server. Start a new
+session to use the common modes with a legacy session's provider. The deprecated
+provider-specific flags still select legacy settings on new sessions and cannot
+be combined with common controls.
+
+For a new run, `--harness-args '…'` forwards literal quoted arguments to
+`codex` or `agy`. The arguments are saved for subsequent runs. Agent Harness
+selects the native conversation and checks the native answer protocol. Start a
+separate session without overrides for planning.
 
 Set `--effort` when the provider accepts a separate reasoning level. When an
 Antigravity model ID already includes the level, pass that exact ID by itself.

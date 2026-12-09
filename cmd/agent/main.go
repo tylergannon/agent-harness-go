@@ -40,9 +40,13 @@ the next invocation. Pass one quoted prompt when starting or resuming.
   agent --resume SESSION [flags] PROMPT
   agent --close SESSION [--state-dir DIR] [--timeout DURATION]
 
-Start with --provider and --model.
+Start with --provider and --model. New sessions default to run mode for
+unattended coding. Use --mode plan for inspection with writes prevented.
+Select codex for direct execution or codex-app-server for the shared daemon.
 Resume with --resume SESSION and a new prompt. The recorded provider, model,
-working directory, effort, and permissions carry over.
+working directory, and effort carry over. Common-mode sessions also keep the
+last confirmed mode unless you pass --mode again. Legacy sessions keep their
+saved permissions.
 Close with --close SESSION and no prompt. Run records remain on disk.
 
 Put flags before the prompt. Use -- before a prompt that begins with a dash.
@@ -53,9 +57,9 @@ Paste the continuation command from stderr to start the next turn.
 
 Codex, Claude Code, and Antigravity need their installed, authenticated CLIs.
 Pi uses DIFFUSION_API_KEY and runs in this process.`,
-		Example: `  agent --provider codex --model gpt-6-luna --workdir ./project 'Find the entry point.'
-  agent --resume SESSION_ID 'Explain how it is tested.'
-  agent --resume SESSION_ID --output-schema '{"type":"string"}' 'Summarize in one sentence.'
+		Example: `  agent --provider codex --model gpt-6-luna --workdir ./project --mode plan 'Find the entry point.'
+  agent --resume SESSION_ID --mode run 'Apply the plan.'
+  agent --resume SESSION_ID --output-schema '{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"],"additionalProperties":false}' 'Summarize the result.'
   agent --close SESSION_ID`,
 		Version:       version,
 		SilenceUsage:  true,
@@ -73,8 +77,10 @@ Pi uses DIFFUSION_API_KEY and runs in this process.`,
 	f.StringVar(&opt.resume, "resume", "", "Continue an existing session by ID")
 	f.StringVar(&opt.closeID, "close", "", "Release an idle session by ID and retain its history")
 	f.StringVar(&opt.workdir, "workdir", ".", "Working directory for a new session")
-	f.StringVar(&opt.provider, "provider", "", "Provider for a new session: codex, claude, pi, or agy")
+	f.StringVar(&opt.provider, "provider", "", "Provider for a new session (codex, codex-app-server, claude, pi, or agy)")
 	f.StringVar(&opt.model, "model", "", "Native model ID for a new session (use agy models for Antigravity)")
+	f.StringVar(&opt.mode, "mode", "", "Execution mode (run or plan, kept on resume)")
+	f.StringVar(&opt.harnessArgs, "harness-args", "", "Quoted native arguments for a new Codex exec or Antigravity run")
 	f.StringVar(&opt.effort, "effort", "", "Native reasoning effort where supported")
 	f.DurationVar(&opt.timeout, "timeout", 20*time.Minute, "Time limit for the operation")
 	f.StringVar(&opt.schema, "output-schema", "", "Inline JSON Schema for the answer")
@@ -85,6 +91,9 @@ Pi uses DIFFUSION_API_KEY and runs in this process.`,
 	f.StringVar(&opt.policy.AgyMode, "agy-mode", "", "Antigravity mode: plan, auto, or accept-edits (default uses provider settings)")
 	f.BoolVar(&opt.policy.AgySandbox, "agy-sandbox", false, "Enable the Antigravity sandbox")
 	f.BoolVar(&opt.policy.AgySkip, "agy-skip-tool-approval", false, "Skip Antigravity tool approval")
+	for _, name := range []string{"codex-sandbox", "claude-permission", "claude-text-only", "pi-tools", "agy-mode", "agy-sandbox", "agy-skip-tool-approval"} {
+		_ = f.MarkHidden(name)
+	}
 	if cmd.Version == "" {
 		cmd.Version = "(devel)"
 		if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
@@ -168,6 +177,7 @@ func executeRunPrompt(ctx context.Context, f *pflag.FlagSet, opt options, args [
 
 type options struct {
 	root, resume, closeID, workdir, provider, model, effort, schema string
+	mode, harnessArgs                                               string
 	timeout                                                         time.Duration
 	policy                                                          permissions
 	set                                                             map[string]bool

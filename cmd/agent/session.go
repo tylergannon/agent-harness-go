@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -25,6 +26,8 @@ import (
 type session struct {
 	ID, Provider, Model, Effort, Workdir string
 	Policy                               permissions
+	Transport, Mode, PendingMode         string   `json:",omitempty"`
+	HarnessArgs                          []string `json:",omitempty"`
 	PendingRun                           string
 	Closing, Closed                      bool
 	ReleaseUnconfirmed                   bool `json:",omitempty"`
@@ -32,10 +35,12 @@ type session struct {
 
 type runRecord struct {
 	Session, Prompt string
+	Mode            string          `json:",omitempty"`
 	Schema          json.RawMessage `json:",omitempty"`
 	Started         time.Time
 	Finished        *time.Time          `json:",omitempty"`
 	Result          *harness.TurnResult `json:",omitempty"`
+	InvalidOutput   string              `json:",omitempty"`
 	Error           string              `json:",omitempty"`
 	Uncertain       bool                `json:",omitempty"`
 	DetachError     string              `json:",omitempty"`
@@ -81,6 +86,9 @@ func operate(ctx context.Context, o options, prompt string, out, diag io.Writer)
 		}
 		id = newID("session_")
 		s = session{ID: id, Provider: o.provider, Model: o.model, Effort: o.effort, Workdir: dir, Policy: o.policy}
+		if err := s.configureFresh(o); err != nil {
+			return err
+		}
 	} else if !sessionID.MatchString(id) {
 		return fmt.Errorf("invalid session ID %q", id)
 	}
@@ -89,7 +97,7 @@ func operate(ctx context.Context, o options, prompt string, out, diag io.Writer)
 	var a retainedAdapter
 	var err error
 	if fresh {
-		a, err = s.adapter(dir)
+		a, err = s.adapter(dir, s.Mode)
 		if err != nil {
 			return err
 		}
@@ -100,10 +108,10 @@ func operate(ctx context.Context, o options, prompt string, out, diag io.Writer)
 			if !fresh {
 				return fmt.Errorf("--%s applies to new sessions; resume retains the saved permissions", name)
 			}
-			if prefix != s.Provider {
-				return fmt.Errorf("--%s requires --provider %s", name, prefix)
-			}
 		}
+	}
+	if !fresh && o.set["harness-args"] {
+		return errors.New("--harness-args applies to new sessions; resume retains the saved arguments")
 	}
 	if fresh {
 		if err := os.MkdirAll(filepath.Dir(dir), 0700); err != nil {
@@ -119,7 +127,9 @@ func operate(ctx context.Context, o options, prompt string, out, diag io.Writer)
 	}
 	defer sessionlock.Release(lock)
 
+	initialMode := s.Mode
 	if fresh {
+		s.Mode = ""
 		if err = checkpoint.Write(meta, s); err != nil {
 			return err
 		}
@@ -131,14 +141,12 @@ func operate(ctx context.Context, o options, prompt string, out, diag io.Writer)
 			return errors.New("session identity mismatch")
 		}
 	}
-	if !fresh {
-		a, err = s.adapter(dir)
+	native := filepath.Join(dir, "native.json")
+	if o.closeID != "" {
+		a, err = s.adapter(dir, s.Mode)
 		if err != nil {
 			return err
 		}
-	}
-	native := filepath.Join(dir, "native.json")
-	if o.closeID != "" {
 		if err = s.close(ctx, a, o.root, meta, native); err != nil {
 			return err
 		}
@@ -171,10 +179,22 @@ func operate(ctx context.Context, o options, prompt string, out, diag io.Writer)
 			return err
 		}
 	}
+	if !fresh {
+		s.PendingMode, err = s.modeForTurn(o)
+		if err != nil {
+			return err
+		}
+		a, err = s.adapter(dir, s.PendingMode)
+		if err != nil {
+			return err
+		}
+	} else {
+		s.PendingMode = initialMode
+	}
 	// These providers execute in this dedicated turn process or its children.
 	// The shared Codex daemon owns many other sessions and must never inherit a lease.
 	turnCompleted := false
-	if s.Provider != "codex" {
+	if s.Transport != "codex-app-server" && (s.Transport != "" || s.Provider != "codex") {
 		done, err := sessionlock.ProtectChildren(lock)
 		if err != nil {
 			return err
@@ -189,7 +209,7 @@ func operate(ctx context.Context, o options, prompt string, out, diag io.Writer)
 		schema = json.RawMessage(o.schema)
 	}
 	result, err := runTurn(ctx, a, &s, fresh, o.root, meta, native, prompt, schema, diag)
-	turnCompleted = err == nil
+	turnCompleted = err == nil || errors.Is(err, harness.ErrInvalidOutput)
 	if s.PendingRun == "" && !s.Closed {
 		defer func() { fmt.Fprintln(diag, continuationCommand(o, id)) }()
 	}
@@ -241,7 +261,7 @@ func runTurn(ctx context.Context, a retainedAdapter, s *session, fresh bool, roo
 	if err = os.MkdirAll(runDir, 0700); err != nil {
 		return harness.TurnResult{}, err
 	}
-	record := runRecord{Session: s.ID, Prompt: prompt, Started: time.Now().UTC()}
+	record := runRecord{Session: s.ID, Prompt: prompt, Mode: s.PendingMode, Started: time.Now().UTC()}
 	record.Schema = schema
 	runPath := filepath.Join(runDir, "run.json")
 	if err = checkpoint.Write(runPath, record); err != nil {
@@ -257,7 +277,14 @@ func runTurn(ctx context.Context, a retainedAdapter, s *session, fresh bool, roo
 	result, usable, turnErr := execute(ctx, a, s, fresh, native, runDir, &record)
 	end := time.Now().UTC()
 	record.Finished = &end
-	record.Result = &result
+	recordedResult := result
+	if errors.Is(turnErr, harness.ErrInvalidOutput) && !jsontext.Value(result.Output).IsValid() {
+		// The native answer can be malformed JSON. Preserve it in the
+		// run record without placing invalid bytes in a RawMessage.
+		record.InvalidOutput = string(result.Output)
+		recordedResult.Output = nil
+	}
+	record.Result = &recordedResult
 	if record.DetachError != "" {
 		fmt.Fprintf(diag, "Native detach: %s\n", record.DetachError)
 	}
@@ -270,8 +297,12 @@ func runTurn(ctx context.Context, a retainedAdapter, s *session, fresh bool, roo
 		return result, errors.Join(turnErr, err)
 	}
 	if usable {
-		s.PendingRun = ""
+		if turnErr == nil || errors.Is(turnErr, harness.ErrInvalidOutput) {
+			s.Mode = s.PendingMode
+		}
+		s.PendingRun, s.PendingMode = "", ""
 		if err = checkpoint.Write(meta, s); err != nil {
+			s.PendingRun = runID
 			return result, errors.Join(turnErr, err)
 		}
 	}
@@ -347,7 +378,11 @@ func execute(ctx context.Context, a retainedAdapter, s *session, fresh bool, nat
 	}
 	var mu sync.Mutex
 	enc := json.NewEncoder(f)
-	result, err = a.RunTurn(ctx, nid, record.Prompt, record.Schema, func(e harness.Event) error { mu.Lock(); defer mu.Unlock(); return enc.Encode(e) })
+	prompt := record.Prompt
+	if record.Mode == modePlan {
+		prompt = "Plan mode: inspect the project if needed and return a plan. Leave implementation for a later turn.\n\n" + prompt
+	}
+	result, err = a.RunTurn(ctx, nid, prompt, record.Schema, func(e harness.Event) error { mu.Lock(); defer mu.Unlock(); return enc.Encode(e) })
 	saveErr := a.SaveSession(context.WithoutCancel(ctx), nid, native)
 	var uncertain *harness.DeliveryUncertain
 	// A failed first turn may precede native conversation creation (agy and
