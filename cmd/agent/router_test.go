@@ -204,3 +204,60 @@ func errorText(diag string, err error) string {
 	}
 	return diag
 }
+
+// TestCustomRouterLiveTool qualifies the explicitly selected service using a
+// harmless read. Its credentials and provider records stay in the test home.
+func TestCustomRouterLiveTool(t *testing.T) {
+	binary, endpoint := os.Getenv("AGENT_TEST_BINARY"), os.Getenv("AGENT_TEST_ROUTER")
+	model, keyEnv := os.Getenv("AGENT_TEST_ROUTER_MODEL"), os.Getenv("AGENT_TEST_ROUTER_KEY_ENV")
+	if binary == "" || endpoint == "" || model == "" || keyEnv == "" {
+		t.Skip("set AGENT_TEST_BINARY, AGENT_TEST_ROUTER, AGENT_TEST_ROUTER_MODEL, and AGENT_TEST_ROUTER_KEY_ENV")
+	}
+	if os.Getenv(keyEnv) == "" {
+		t.Fatalf("%s is empty", keyEnv)
+	}
+	home, work, state := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("AGENT_STATE_DIR", state)
+	const value = "GATEWAY-FIXTURE-7291"
+	if err := os.WriteFile(filepath.Join(work, "seed.txt"), []byte(value), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) (string, string, error) {
+		cmd := exec.CommandContext(t.Context(), binary, args...)
+		var out, diag bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, &diag
+		err := cmd.Run()
+		return out.String(), diag.String(), err
+	}
+	answer, diag, err := run("--router", endpoint, "--api-key-env", keyEnv, "--model", model,
+		"--workdir", work, "--mode", "plan", "--timeout", "2m",
+		"Use the read tool to read seed.txt in this workspace. Reply with its contents exactly.")
+	id := diagnosticValue(diag, "Session: ")
+	if sessionID.MatchString(id) {
+		defer func() {
+			if _, _, err := run("--close", id); err != nil {
+				t.Error("close failed")
+			}
+		}()
+	}
+	if err != nil || strings.TrimSpace(answer) != value || !sessionID.MatchString(id) {
+		t.Fatalf("live gateway did not complete the read and retained turn: %v", err)
+	}
+	path := diagnosticValue(diag, "Run: ")
+	events, err := os.ReadFile(filepath.Join(path, "events.jsonl"))
+	if err != nil || !bytes.Contains(events, []byte(`"type":"session.tool.success"`)) {
+		t.Fatal("live gateway did not produce a successful tool event")
+	}
+	t.Logf("gateway model %s completed a streamed read tool turn", model)
+}
+
+func diagnosticValue(diag, prefix string) string {
+	for line := range strings.SplitSeq(diag, "\n") {
+		if value, ok := strings.CutPrefix(line, prefix); ok {
+			return value
+		}
+	}
+	return ""
+}
