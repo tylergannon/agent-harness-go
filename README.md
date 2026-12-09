@@ -57,7 +57,9 @@ carry their own caller identity into nested invocations. External calls
 with both Codex and Claude markers use the shell default.
 `--explain` reports the selection and its sources as JSON without
 authenticating or opening a session. Provider access is checked on the
-first real turn.
+first real turn. A fresh dispatch prints the same JSON on stderr after
+`Selection: `. It describes the Harness selection before any native arguments
+from `--harness-args` are applied.
 
 ```sh
 agent --provider codex --model luna --workdir ./project \
@@ -122,6 +124,25 @@ separate session without overrides for planning.
 
 Set `--effort` when the provider accepts a separate reasoning level. When an
 Antigravity model ID already includes the level, pass that exact ID by itself.
+
+## Use a Chat Completions gateway
+
+Choose a configured Pi router name or pass a one-off API base URL and its
+credential variable. Custom gateways use an exact model ID and need only
+streaming bearer-authenticated Chat Completions with standard function tools.
+
+```sh
+agent --router https://gateway.example/v1 --api-key-env TEAM_LLM_KEY \
+  --model team/coder --workdir ./project 'Summarize this tree.'
+```
+
+In `~/.agent/config.json`, add a profile under `routers` with `baseURL` and
+`apiKeyEnv`. Set the top-level `router` to use that profile for Pi by default.
+Custom profiles can also set `contextWindow` and `maxTokens`. The defaults are
+8,192 context tokens and up to 1,024 output tokens. Use HTTPS for remote
+endpoints. Loopback fixtures can use HTTP. New sessions retain the selected
+endpoint, model and credential variable. Resume reads the current value at
+that variable. Close requires no key and makes no router request.
 
 ## Use the Go library
 
