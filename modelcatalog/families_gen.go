@@ -5,6 +5,7 @@ package modelcatalog
 var generatedFamilies = []familyVersion{
 	{family: "astra", provider: "codex", version: "6", native: "gpt-6-astra"},
 	{family: "astra", provider: "codex", version: "6.2", native: "gpt-6.2-astra"},
+	{family: "astra", provider: "codex", version: "6.3", native: "gpt-6.3-astra"},
 	{family: "deepseek-flash", provider: "pi", version: "4.1", native: "diffusion/deepseek-4.1-flash"},
 	{family: "fable", provider: "claude", version: "5", native: "claude-fable-5"},
 	{family: "fable", provider: "claude", version: "5.1", native: "claude-fable-5-1"},
