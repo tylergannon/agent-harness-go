@@ -27,6 +27,7 @@ var generatedFamilies = []familyVersion{
 	{family: "opus", provider: "claude", version: "4.8", native: "claude-opus-4-8"},
 	{family: "opus", provider: "claude", version: "5", native: "claude-opus-5"},
 	{family: "opus", provider: "claude", version: "5.5", native: "claude-opus-5-5"},
+	{family: "opus", provider: "claude", version: "5.6", native: "claude-opus-5-6"},
 	{family: "sol", provider: "codex", version: "5.6", native: "gpt-5.6-sol"},
 	{family: "sol", provider: "codex", version: "6", native: "gpt-6-sol"},
 	{family: "sol", provider: "codex", version: "6.1", native: "gpt-6.1-sol"},
@@ -34,6 +35,7 @@ var generatedFamilies = []familyVersion{
 	{family: "sonnet", provider: "claude", version: "4.6", native: "claude-sonnet-4-6"},
 	{family: "sonnet", provider: "claude", version: "5", native: "claude-sonnet-5"},
 	{family: "sonnet", provider: "claude", version: "5.5", native: "claude-sonnet-5-5"},
+	{family: "sonnet", provider: "claude", version: "5.6", native: "claude-sonnet-5-6"},
 	{family: "terra", provider: "codex", version: "5.6", native: "gpt-5.6-terra"},
 	{family: "terra", provider: "codex", version: "6.1", native: "gpt-6.1-terra"},
 }
