@@ -11,6 +11,7 @@ var generatedFamilies = []familyVersion{
 	{family: "fable", provider: "claude", version: "5.1", native: "claude-fable-5-1"},
 	{family: "fable", provider: "claude", version: "5.2", native: "claude-fable-5-2"},
 	{family: "glm", provider: "pi", version: "5.3", native: "diffusion/glm-5.3"},
+	{family: "glm", provider: "pi", version: "5.4", native: "diffusion/glm-5.4"},
 	{family: "glm-flash", provider: "pi", version: "5.3", native: "diffusion/glm-5.3-flash"},
 	{family: "glm-vision", provider: "pi", version: "5.3", native: "diffusion/glm-5.3-vision"},
 	{family: "gpt", provider: "codex", version: "5.6", native: "gpt-5.6-sol"},

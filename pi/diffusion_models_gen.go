@@ -6,9 +6,11 @@ package pi
 // catalog omits a model Gimbal names.
 var diffusionLimits = map[string]diffusionLimit{
 	"deepseek-4.1-flash": {contextWindow: 1048576, maxTokens: 262144, vision: true},
+	"ergo":               {contextWindow: 1048576, maxTokens: 131072, vision: true},
 	"glm-5.3":            {contextWindow: 524288, maxTokens: 131072, vision: true},
 	"glm-5.3-flash":      {contextWindow: 524288, maxTokens: 163840, vision: true},
 	"glm-5.3-vision":     {contextWindow: 524288, maxTokens: 131072, vision: true},
+	"glm-5.4":            {contextWindow: 1048576, maxTokens: 131072, vision: true},
 	"inkling-2-small":    {contextWindow: 1000000, maxTokens: 65536, vision: true},
 	"muse-spark-open":    {contextWindow: 524288, maxTokens: 131072, vision: true},
 }
