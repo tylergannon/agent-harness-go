@@ -128,21 +128,34 @@ Antigravity model ID already includes the level, pass that exact ID by itself.
 ## Local invocation ledger
 
 The CLI records the outer invocation and its outcome in the shared plain-text
-ledger from [Axolotl v0.1.0](https://github.com/tylergannon/axolotl/tree/v0.1.0). Use an absolute `XDG_STATE_HOME` to place it under
+ledger from [Axolotl v0.1.0](https://github.com/tylergannon/axolotl/tree/v0.1.0).
+Go CLI recording is available on Linux, macOS, DragonFly BSD, FreeBSD, NetBSD,
+and OpenBSD. The Go CLI on Windows runs without an Axolotl entrypoint recorder.
+Use an absolute `XDG_STATE_HOME` to place the ledger under
 `$XDG_STATE_HOME/axolotl/invocations.log`. The fallback is
 `$HOME/.local/state/axolotl/invocations.log` under an absolute HOME.
-The invocation row carries the agent issuing the command. Claude, direct
-Codex and Antigravity provider processes receive their own
-`AXOLOTL_CALLER` and the retained Harness session ID as
-`AXOLOTL_SESSION`. Their nested invocations carry those labels, including
-after resume. The shared Codex app-server does not receive per-session tags
-through its process environment.
+
+The invocation row carries the agent issuing the command. Claude, direct Codex,
+and Antigravity provider processes receive their own `AXOLOTL_CALLER` and the
+retained Harness session ID as `AXOLOTL_SESSION`. Pi shell commands receive
+`AXOLOTL_CALLER=unknown` and the retained Harness session ID. Axolotl v0.1.0 has
+no dedicated Pi caller label. Both paths use the same retained ID after resume.
+Rows are written on a best-effort basis. A read-only sandbox can prevent a nested
+process from appending to the ledger, and Claude plan mode exposes no shell.
 
 **Never put secrets in command-line arguments.** The ledger captures full argv
-before parsing, including prompts passed as arguments, flags that fail validation,
-and values after `--`. Use `AXOLOTL_LOG=0` when launching a run whose arguments
-you want excluded from the ledger. Use stdin, protected files, or provider
-credential stores for sensitive inputs where supported.
+before parsing, including positional prompts, flags that fail validation, and
+values after `--`. Set `AXOLOTL_LOG=0` to opt the CLI process out of recording.
+A directly launched provider that inherits that environment also passes the
+opt-out to its tools. Use stdin, protected files, or provider credential stores
+for sensitive inputs where supported.
+
+Shared Codex app-server tools use the daemon's environment. Their ledger path
+and opt-out follow the daemon's startup values. Setting `AXOLOTL_LOG=0` or
+`XDG_STATE_HOME` on a later Harness command only reaches that CLI and its direct
+children. Harness strips caller and session markers when it starts a shared
+daemon, and a daemon started elsewhere can carry its own markers. Nested
+app-server rows are therefore unsuitable for per-session attribution.
 
 ## Use a Chat Completions gateway
 

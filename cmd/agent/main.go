@@ -17,7 +17,6 @@ import (
 	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
-	axi "github.com/tylergannon/axolotl"
 )
 
 func main() {
@@ -25,7 +24,7 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "_turn" {
 		os.Exit(mainStatus())
 	}
-	os.Exit(axi.RunStatus(os.Args, mainStatus))
+	os.Exit(runInvocation(mainStatus))
 }
 
 func mainStatus() int {

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tylergannon/agent-harness-go/internal/axienv"
 	"github.com/tylergannon/agent-harness-go/internal/pi/files"
 	"github.com/tylergannon/agent-harness-go/internal/pi/model"
 )
@@ -154,7 +155,7 @@ func CreateShellTool(cwd string, config ShellToolConfig, options *BashToolOption
 
 			execOptions := BashExecOptions{
 				OnData: updater.write,
-				Env:    spawnContext.Env,
+				Env:    axienv.Append(ctx, spawnContext.Env, "unknown"),
 			}
 			if hasTimeout {
 				execOptions.TimeoutSeconds = timeout
