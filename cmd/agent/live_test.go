@@ -29,6 +29,7 @@ func TestLiveContinuation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	t.Setenv("XDG_STATE_HOME", filepath.Join(base, "axi-state"))
 	work, other, root := filepath.Join(base, "workspace"), filepath.Join(base, "other"), filepath.Join(base, "retained 'state")
 	for _, dir := range []string{work, other} {
 		if err := os.Mkdir(dir, 0700); err != nil {

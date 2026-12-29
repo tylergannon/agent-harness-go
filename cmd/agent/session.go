@@ -19,6 +19,7 @@ import (
 	"time"
 
 	harness "github.com/tylergannon/agent-harness-go"
+	"github.com/tylergannon/agent-harness-go/internal/axienv"
 	"github.com/tylergannon/agent-harness-go/internal/checkpoint"
 	"github.com/tylergannon/agent-harness-go/internal/sessionlock"
 	"github.com/tylergannon/agent-harness-go/pi"
@@ -149,7 +150,7 @@ func operate(ctx context.Context, o options, prompt string, out, diag io.Writer)
 		if err != nil {
 			return err
 		}
-		if err = s.close(ctx, a, o.root, meta, native); err != nil {
+		if err = s.close(axienv.WithSession(ctx, s.ID), a, o.root, meta, native); err != nil {
 			return err
 		}
 		if s.ReleaseUnconfirmed {
@@ -237,7 +238,7 @@ func operate(ctx context.Context, o options, prompt string, out, diag io.Writer)
 			}
 		}
 	}
-	result, err := runTurn(ctx, a, &s, fresh, o.root, meta, native, prompt, schema, diag)
+	result, err := runTurn(axienv.WithSession(ctx, s.ID), a, &s, fresh, o.root, meta, native, prompt, schema, diag)
 	turnCompleted = err == nil || errors.Is(err, harness.ErrInvalidOutput)
 	if s.PendingRun == "" && !s.Closed {
 		defer func() { fmt.Fprintln(diag, continuationCommand(o, id)) }()

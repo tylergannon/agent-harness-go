@@ -31,6 +31,7 @@ func TestCustomRouterContinuation(t *testing.T) {
 }
 
 func TestCustomRouterProcessContinuation(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	binary := os.Getenv("AGENT_TEST_BINARY")
 	if binary == "" {
 		t.Skip("set AGENT_TEST_BINARY to qualify the installed CLI across processes")
@@ -208,6 +209,7 @@ func errorText(diag string, err error) string {
 // TestCustomRouterLiveTool qualifies the explicitly selected service using a
 // harmless read. Its credentials and provider records stay in the test home.
 func TestCustomRouterLiveTool(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	binary, endpoint := os.Getenv("AGENT_TEST_BINARY"), os.Getenv("AGENT_TEST_ROUTER")
 	model, keyEnv := os.Getenv("AGENT_TEST_ROUTER_MODEL"), os.Getenv("AGENT_TEST_ROUTER_KEY_ENV")
 	if binary == "" || endpoint == "" || model == "" || keyEnv == "" {

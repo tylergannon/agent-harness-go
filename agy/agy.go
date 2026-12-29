@@ -20,6 +20,7 @@ import (
 	"time"
 
 	harness "github.com/tylergannon/agent-harness-go"
+	"github.com/tylergannon/agent-harness-go/internal/axienv"
 )
 
 const (
@@ -325,11 +326,11 @@ func (a *adapter) runOnce(ctx context.Context, s *session, request runRequest) (
 	command := exec.Command(a.config.binary, args...)
 	configureProcess(command)
 	command.Dir = request.workdir
-	if a.config.env != nil {
-		command.Env = a.config.env
-	} else {
-		command.Env = os.Environ()
+	env := a.config.env
+	if env == nil {
+		env = os.Environ()
 	}
+	command.Env = axienv.Append(ctx, env, "antigravity")
 	stdout, output, err := os.Pipe()
 	if err != nil {
 		return nativeResult{}, nil, fmt.Errorf("agy: stdout: %w", err)

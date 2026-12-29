@@ -20,13 +20,22 @@ import (
 )
 
 func main() {
+	// The private turn worker is part of the original CLI invocation.
+	if len(os.Args) > 1 && os.Args[1] == "_turn" {
+		os.Exit(mainStatus())
+	}
+	os.Exit(runInvocation(mainStatus))
+}
+
+func mainStatus() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	context.AfterFunc(ctx, stop) // Restore default handling so a second signal can force exit.
 	if err := runProcess(ctx); err != nil {
 		reportError(err)
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }
 
 func command(ctx context.Context, args []string, out, diag io.Writer) error {

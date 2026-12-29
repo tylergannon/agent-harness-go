@@ -21,6 +21,8 @@ func TestCodexExecRetainedTurn(t *testing.T) {
 	bin, home, root := t.TempDir(), t.TempDir(), t.TempDir()
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("CODEX_HOME", home)
+	t.Setenv("AXOLOTL_CALLER", "claude")
+	t.Setenv("AXOLOTL_SESSION", "parent-test")
 	const native = "19f70931-b98b-7c13-9c8d-d89844b96680"
 	const script = `#!/bin/sh
 set -eu
@@ -29,10 +31,12 @@ mkdir -p "$CODEX_HOME/sessions/2026/12/08" "$CODEX_HOME/archived_sessions"
 rollout="$CODEX_HOME/sessions/2026/12/08/rollout-test-$id.jsonl"
 if [ "$1" = archive ]; then
  test "$2" = "$id"
+ printf '%s %s\n' "$AXOLOTL_CALLER" "$AXOLOTL_SESSION" >> "$CODEX_HOME/axi-archive"
  mv "$rollout" "$CODEX_HOME/archived_sessions/"
  exit
 fi
 test "$1" = exec
+printf '%s %s\n' "$AXOLOTL_CALLER" "$AXOLOTL_SESSION" >> "$CODEX_HOME/axi-session"
 printf '%s\n' "$@" >> "$CODEX_HOME/argv"
 prompt=$(cat | tail -1)
 case "$prompt" in
@@ -93,6 +97,13 @@ printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":10,"cached_input
 	if err != nil || answer != "{\"value\":\"answer\"}\n" {
 		t.Fatalf("structured: %q %v", answer, err)
 	}
+	tags, err := os.ReadFile(filepath.Join(home, "axi-session"))
+	if err != nil || string(tags) != strings.Repeat("codex "+id+"\n", 3) {
+		t.Fatalf("fresh and resumed caller tags: %q, %v", tags, err)
+	}
+	if os.Getenv("AXOLOTL_CALLER") != "claude" || os.Getenv("AXOLOTL_SESSION") != "parent-test" {
+		t.Fatal("native session changed the caller's attribution")
+	}
 	argv, _ := os.ReadFile(filepath.Join(home, "argv"))
 	if strings.Count(string(argv), "--sandbox\nread-only\n") != 2 {
 		t.Fatalf("explicit and retained plan policy: %s", argv)
@@ -115,6 +126,10 @@ printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":10,"cached_input
 		if answer, _, err = call(t.Context(), "--close", id); err != nil || answer != "" {
 			t.Fatalf("close: %q %v", answer, err)
 		}
+	}
+	archiveTags, err := os.ReadFile(filepath.Join(home, "axi-archive"))
+	if err != nil || string(archiveTags) != "codex "+id+"\n" {
+		t.Fatalf("archive caller tags: %q, %v", archiveTags, err)
 	}
 	if _, err = os.Stat(filepath.Join(home, "archived_sessions", filepath.Base(rollout))); err != nil {
 		t.Fatal(err)

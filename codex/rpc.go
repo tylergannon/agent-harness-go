@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -169,6 +170,17 @@ func daemonStatus(ctx context.Context) (socketPath string, running bool, err err
 
 func runCodex(ctx context.Context, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "codex", args...)
+	// If this starts the shared daemon, its process environment must
+	// not retain the caller or session tags of this one command.
+	cmd.Env = slices.DeleteFunc(cmd.Environ(), func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		switch name {
+		case "AXOLOTL_CALLER", "AXOLOTL_SESSION", "CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "ANTIGRAVITY_AGENT":
+			return true
+		default:
+			return false
+		}
+	})
 	out, err := cmd.Output()
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {

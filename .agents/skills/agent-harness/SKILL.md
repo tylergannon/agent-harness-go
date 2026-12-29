@@ -57,3 +57,15 @@ Close leaves run records on disk. When interruption makes a turn's status
 uncertain, inspect the reported run and checkpoint before deciding whether
 to resume. Treat state files as private because they contain prompts,
 answers, and provider events.
+
+**Never put secrets in command-line arguments.** With Axolotl logging enabled,
+argument prompts and rejected input are written to the shared local ledger.
+Set `AXOLOTL_LOG=0` to skip recording and its file lock for the Go CLI.
+Axolotl retries the ledger lock for up to 50 ms per write. Contention can skip
+an invocation or leave an attempt without a result.
+For nested commands, the effective tool environment determines attribution,
+opt-out, and state location. Codex can filter these variables, and shared
+app-server starts from the daemon's environment. A sandbox can prevent a nested
+write. In synthetic qualifications, inspect `axolotl/invocations.log` under a
+temporary absolute `XDG_STATE_HOME` available to the tool, and match outcome
+rows by invocation ID.

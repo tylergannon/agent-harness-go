@@ -125,6 +125,46 @@ separate session without overrides for planning.
 Set `--effort` when the provider accepts a separate reasoning level. When an
 Antigravity model ID already includes the level, pass that exact ID by itself.
 
+## Local invocation ledger
+
+The CLI records the outer invocation and its outcome in the shared plain-text
+ledger from [Axolotl v0.1.1](https://github.com/tylergannon/axolotl/tree/v0.1.1).
+Go CLI recording is available on Linux, macOS, DragonFly BSD, FreeBSD, NetBSD,
+and OpenBSD. The Go CLI on Windows runs without an Axolotl entrypoint recorder.
+Use an absolute `XDG_STATE_HOME` to place the ledger under
+`$XDG_STATE_HOME/axolotl/invocations.log`. The fallback is
+`$HOME/.local/state/axolotl/invocations.log` under an absolute HOME.
+
+The invocation row carries the agent issuing the command. Harness supplies
+`AXOLOTL_CALLER` and the retained `AXOLOTL_SESSION` when starting Claude,
+direct Codex, and Antigravity subprocesses. This includes direct Codex archive
+on close. Pi shell commands receive `AXOLOTL_CALLER=unknown` and the retained
+session ID because Axolotl has no Pi label. The retained ID survives resume.
+
+**Never put secrets in command-line arguments.** Axolotl captures full argv
+before parsing, including positional prompts, rejected flags, and values after
+`--`. Use stdin, protected files, or provider credential stores for sensitive
+inputs where supported. Set `AXOLOTL_LOG=0` to opt the CLI process out of recording.
+Axolotl retries the shared ledger lock for up to 50 ms per write. If it
+cannot record the attempt, the command runs without logging. If it cannot
+record the result, the attempt remains with no outcome. The retry window
+covers lock contention. File I/O and scheduling can add wall time.
+
+For nested commands, the effective tool environment determines attribution,
+opt-out, and ledger path. Direct providers start with the supplied environment.
+For shared Codex app-server, the starting environment belongs to the daemon
+and can come from an earlier invocation or another launcher. Harness strips
+incoming caller and session markers when it starts the daemon. Shared daemon
+rows do not identify a retained Harness session reliably.
+
+The [Codex shell environment policy](https://learn.chatgpt.com/docs/config-file/config-reference)
+can filter or override values for tools in either direct or app-server sessions.
+If a tool loses `AXOLOTL_LOG=0`, recording may be enabled. If it loses an
+absolute `XDG_STATE_HOME`, it may write to the HOME fallback. Attribution can
+also differ if caller or session markers change. Check the effective environment
+of the tool process when inspecting its ledger. A read-only sandbox can prevent
+a nested write, and Claude plan mode exposes no shell.
+
 ## Use a Chat Completions gateway
 
 Choose a configured Pi router name or pass a one-off API base URL and its

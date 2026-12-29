@@ -8,6 +8,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/tylergannon/agent-harness-go/internal/axienv"
 	"github.com/tylergannon/agent-harness-go/internal/pi/model"
 )
 
@@ -39,6 +40,27 @@ func TestBashExecutesSimpleCommands(t *testing.T) {
 	}
 	if result.Details != nil {
 		t.Fatalf("details = %#v, want nil", result.Details)
+	}
+}
+
+func TestBashScopesHarnessLedgerIdentity(t *testing.T) {
+	t.Setenv("AXOLOTL_CALLER", "claude")
+	t.Setenv("AXOLOTL_SESSION", "outer")
+	t.Setenv("AXOLOTL_LOG", "0")
+	tool := CreateBashTool(t.TempDir(), nil)
+	params := map[string]any{"command": `printf '%s %s %s' "$AXOLOTL_CALLER" "$AXOLOTL_SESSION" "$AXOLOTL_LOG"`}
+	scoped := axienv.WithSession(t.Context(), "retained")
+	for _, test := range []struct {
+		ctx  context.Context
+		want string
+	}{
+		{scoped, "unknown retained 0"},
+		{t.Context(), "claude outer 0"},
+	} {
+		result, err := tool.Execute(test.ctx, "test-call", params, nil)
+		if err != nil || resultText(result) != test.want {
+			t.Fatalf("shell result = %q, %v; want %q", resultText(result), err, test.want)
+		}
 	}
 }
 
