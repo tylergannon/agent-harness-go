@@ -135,27 +135,35 @@ Use an absolute `XDG_STATE_HOME` to place the ledger under
 `$XDG_STATE_HOME/axolotl/invocations.log`. The fallback is
 `$HOME/.local/state/axolotl/invocations.log` under an absolute HOME.
 
-The invocation row carries the agent issuing the command. Claude, direct Codex,
-and Antigravity provider processes receive their own `AXOLOTL_CALLER` and the
-retained Harness session ID as `AXOLOTL_SESSION`. Pi shell commands receive
-`AXOLOTL_CALLER=unknown` and the retained Harness session ID. Axolotl v0.1.0 has
-no dedicated Pi caller label. Both paths use the same retained ID after resume.
-Rows are written on a best-effort basis. A read-only sandbox can prevent a nested
-process from appending to the ledger, and Claude plan mode exposes no shell.
+The invocation row carries the agent issuing the command. Harness supplies
+`AXOLOTL_CALLER` and the retained `AXOLOTL_SESSION` when starting Claude,
+direct Codex, and Antigravity subprocesses. This includes direct Codex archive
+on close. Pi shell commands receive `AXOLOTL_CALLER=unknown` and the retained
+session ID because Axolotl v0.1.0 has no Pi label. The retained ID survives resume.
 
-**Never put secrets in command-line arguments.** The ledger captures full argv
-before parsing, including positional prompts, flags that fail validation, and
-values after `--`. Set `AXOLOTL_LOG=0` to opt the CLI process out of recording.
-A directly launched provider that inherits that environment also passes the
-opt-out to its tools. Use stdin, protected files, or provider credential stores
-for sensitive inputs where supported.
+**Never put secrets in command-line arguments.** Axolotl captures full argv
+before parsing, including positional prompts, rejected flags, and values after
+`--`. Use stdin, protected files, or provider credential stores for sensitive
+inputs where supported. Set `AXOLOTL_LOG=0` to opt the CLI process out of recording.
+Axolotl v0.1.0 waits for a file lock on both writes. A held lock can delay
+dispatch, including help, or delay process exit after the answer is delivered.
+That wait falls outside the Harness turn's `--timeout`. Opt-out skips both
+writes and their locks for the process where it is set.
 
-Shared Codex app-server tools use the daemon's environment. Their ledger path
-and opt-out follow the daemon's startup values. Setting `AXOLOTL_LOG=0` or
-`XDG_STATE_HOME` on a later Harness command only reaches that CLI and its direct
-children. Harness strips caller and session markers when it starts a shared
-daemon, and a daemon started elsewhere can carry its own markers. Nested
-app-server rows are therefore unsuitable for per-session attribution.
+For nested commands, the effective tool environment determines attribution,
+opt-out, and ledger path. Direct providers start with the supplied environment.
+For shared Codex app-server, the starting environment belongs to the daemon
+and can come from an earlier invocation or another launcher. Harness strips
+incoming caller and session markers when it starts the daemon. Shared daemon
+rows do not identify a retained Harness session reliably.
+
+The [Codex shell environment policy](https://learn.chatgpt.com/docs/config-file/config-reference)
+can filter or override values for tools in either direct or app-server sessions.
+If a tool loses `AXOLOTL_LOG=0`, recording may be enabled. If it loses an
+absolute `XDG_STATE_HOME`, it may write to the HOME fallback. Attribution can
+also differ if caller or session markers change. Check the effective environment
+of the tool process when inspecting its ledger. A read-only sandbox can prevent
+a nested write, and Claude plan mode exposes no shell.
 
 ## Use a Chat Completions gateway
 

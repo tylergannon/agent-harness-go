@@ -150,7 +150,7 @@ func operate(ctx context.Context, o options, prompt string, out, diag io.Writer)
 		if err != nil {
 			return err
 		}
-		if err = s.close(ctx, a, o.root, meta, native); err != nil {
+		if err = s.close(axienv.WithSession(ctx, s.ID), a, o.root, meta, native); err != nil {
 			return err
 		}
 		if s.ReleaseUnconfirmed {
