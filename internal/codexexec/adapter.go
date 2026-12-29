@@ -12,6 +12,7 @@ import (
 	"regexp"
 
 	harness "github.com/tylergannon/agent-harness-go"
+	"github.com/tylergannon/agent-harness-go/internal/axienv"
 	"github.com/tylergannon/agent-harness-go/internal/checkpoint"
 )
 
@@ -139,7 +140,7 @@ func (a *Adapter) RunTurn(ctx context.Context, id, prompt string, schema json.Ra
 func (a *Adapter) command(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "codex", args...)
 	cmd.Dir = a.session.Workdir
-	cmd.Env = append(cmd.Environ(), "CODEX_HOME="+a.session.Home)
+	cmd.Env = axienv.Append(ctx, append(cmd.Environ(), "CODEX_HOME="+a.session.Home), "codex")
 	return cmd
 }
 

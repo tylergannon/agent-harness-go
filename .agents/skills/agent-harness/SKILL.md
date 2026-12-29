@@ -57,3 +57,10 @@ Close leaves run records on disk. When interruption makes a turn's status
 uncertain, inspect the reported run and checkpoint before deciding whether
 to resume. Treat state files as private because they contain prompts,
 answers, and provider events.
+
+**Never put secrets in command-line arguments.** With Axolotl logging enabled,
+argument prompts and rejected input are written to the shared local ledger.
+Set `AXOLOTL_LOG=0` on a command to opt out. In synthetic qualifications, use
+a temporary absolute `XDG_STATE_HOME`. For per-caller evidence inspect
+`axolotl/invocations.log` under that state root and match outcome rows using
+`invocation_id`.

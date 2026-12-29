@@ -17,6 +17,7 @@ import (
 	"time"
 
 	harness "github.com/tylergannon/agent-harness-go"
+	"github.com/tylergannon/agent-harness-go/internal/axienv"
 	claudeagent "github.com/tylergannon/claude-agent-sdk-go"
 )
 
@@ -184,6 +185,10 @@ func (a *adapter) RunTurn(ctx context.Context, sessionID, prompt string, schema 
 	s.mu.Unlock()
 	defer func() { cancel(); s.mu.Lock(); s.done, s.cancel = nil, nil; close(done); s.mu.Unlock() }()
 
+	env := map[string]string{"CLAUDE_CODE_AUTO_COMPACT_WINDOW": autoCompactWindow}
+	if session := axienv.Session(ctx); session != "" {
+		env["AXOLOTL_CALLER"], env["AXOLOTL_SESSION"] = "claude", session
+	}
 	nativeErrors := make(chan error, 1)
 	project := newProjector(sessionID, s.model, onEvent)
 	options := []claudeagent.Option{
@@ -192,7 +197,7 @@ func (a *adapter) RunTurn(ctx context.Context, sessionID, prompt string, schema 
 		claudeagent.WithIncludePartialMessages(true),
 		claudeagent.WithPermissionMode(a.permissionMode),
 		claudeagent.WithAllowDangerouslySkipPermissions(a.permissionMode == claudeagent.PermissionModeBypassAll),
-		claudeagent.WithEnv(map[string]string{"CLAUDE_CODE_AUTO_COMPACT_WINDOW": autoCompactWindow}),
+		claudeagent.WithEnv(env),
 		claudeagent.WithRawMessageObserver(func(raw json.RawMessage) error {
 			project.observe(raw)
 			return nil

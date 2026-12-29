@@ -26,7 +26,14 @@ func TestStartupRecheckProcess(t *testing.T) {
 // A fake CLI records starts while real child processes race through the production lock and recheck.
 func TestStartupRechecksUnderProcessLock(t *testing.T) {
 	dir := t.TempDir()
+	t.Setenv("AXOLOTL_CALLER", "claude")
+	t.Setenv("AXOLOTL_SESSION", "unrelated-session")
+	t.Setenv("CLAUDECODE", "1")
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "synthetic-claude-session")
+	t.Setenv("CODEX_THREAD_ID", "synthetic-codex-thread")
+	t.Setenv("ANTIGRAVITY_AGENT", "1")
 	script := `#!/bin/sh
+test -z "${AXOLOTL_CALLER+x}${AXOLOTL_SESSION+x}${CLAUDECODE+x}${CLAUDE_CODE_SESSION_ID+x}${CODEX_THREAD_ID+x}${ANTIGRAVITY_AGENT+x}" || exit 1
 if [ "$3" = version ]; then
   if [ ! -f "$TEST_STATE/ready" ]; then
     printf 'Error: failed to connect to %s\n\nCaused by:\n    No such file or directory (os error 2)\n' "$GIMBAL_TEST_STARTUP_SOCKET" >&2

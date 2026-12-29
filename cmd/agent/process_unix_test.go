@@ -19,6 +19,7 @@ import (
 )
 
 func TestForegroundDeathCancelsNativeProcessBeforeClose(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	root := t.TempDir()
 	bin := filepath.Join(root, "agent")
 	if log, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
@@ -76,6 +77,7 @@ exec sleep 60
 }
 
 func TestOrphanedNativeTurnStillExcludesClose(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	root := t.TempDir()
 	bin := filepath.Join(root, "agent")
 	if log, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {

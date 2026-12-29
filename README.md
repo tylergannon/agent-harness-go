@@ -125,6 +125,25 @@ separate session without overrides for planning.
 Set `--effort` when the provider accepts a separate reasoning level. When an
 Antigravity model ID already includes the level, pass that exact ID by itself.
 
+## Local invocation ledger
+
+The CLI records the outer invocation and its outcome in the shared plain-text
+ledger from [Axolotl v0.1.0](https://github.com/tylergannon/axolotl/tree/v0.1.0). Use an absolute `XDG_STATE_HOME` to place it under
+`$XDG_STATE_HOME/axolotl/invocations.log`. The fallback is
+`$HOME/.local/state/axolotl/invocations.log` under an absolute HOME.
+The invocation row carries the agent issuing the command. Claude, direct
+Codex and Antigravity provider processes receive their own
+`AXOLOTL_CALLER` and the retained Harness session ID as
+`AXOLOTL_SESSION`. Their nested invocations carry those labels, including
+after resume. The shared Codex app-server does not receive per-session tags
+through its process environment.
+
+**Never put secrets in command-line arguments.** The ledger captures full argv
+before parsing, including prompts passed as arguments, flags that fail validation,
+and values after `--`. Use `AXOLOTL_LOG=0` when launching a run whose arguments
+you want excluded from the ledger. Use stdin, protected files, or provider
+credential stores for sensitive inputs where supported.
+
 ## Use a Chat Completions gateway
 
 Choose a configured Pi router name or pass a one-off API base URL and its
