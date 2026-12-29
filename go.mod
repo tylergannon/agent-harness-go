@@ -7,7 +7,7 @@ require (
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.9
-	github.com/tylergannon/axolotl v0.1.0
+	github.com/tylergannon/axolotl v0.1.1
 	github.com/tylergannon/claude-agent-sdk-go v1.2.1
 	golang.org/x/net v0.61.0
 	golang.org/x/sys v0.49.0

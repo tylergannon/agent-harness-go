@@ -128,7 +128,7 @@ Antigravity model ID already includes the level, pass that exact ID by itself.
 ## Local invocation ledger
 
 The CLI records the outer invocation and its outcome in the shared plain-text
-ledger from [Axolotl v0.1.0](https://github.com/tylergannon/axolotl/tree/v0.1.0).
+ledger from [Axolotl v0.1.1](https://github.com/tylergannon/axolotl/tree/v0.1.1).
 Go CLI recording is available on Linux, macOS, DragonFly BSD, FreeBSD, NetBSD,
 and OpenBSD. The Go CLI on Windows runs without an Axolotl entrypoint recorder.
 Use an absolute `XDG_STATE_HOME` to place the ledger under
@@ -139,16 +139,16 @@ The invocation row carries the agent issuing the command. Harness supplies
 `AXOLOTL_CALLER` and the retained `AXOLOTL_SESSION` when starting Claude,
 direct Codex, and Antigravity subprocesses. This includes direct Codex archive
 on close. Pi shell commands receive `AXOLOTL_CALLER=unknown` and the retained
-session ID because Axolotl v0.1.0 has no Pi label. The retained ID survives resume.
+session ID because Axolotl has no Pi label. The retained ID survives resume.
 
 **Never put secrets in command-line arguments.** Axolotl captures full argv
 before parsing, including positional prompts, rejected flags, and values after
 `--`. Use stdin, protected files, or provider credential stores for sensitive
 inputs where supported. Set `AXOLOTL_LOG=0` to opt the CLI process out of recording.
-Axolotl v0.1.0 waits for a file lock on both writes. A held lock can delay
-dispatch, including help, or delay process exit after the answer is delivered.
-That wait falls outside the Harness turn's `--timeout`. Opt-out skips both
-writes and their locks for the process where it is set.
+Axolotl retries the shared ledger lock for up to 50 ms per write. If it
+cannot record the attempt, the command runs without logging. If it cannot
+record the result, the attempt remains with no outcome. The retry window
+covers lock contention. File I/O and scheduling can add wall time.
 
 For nested commands, the effective tool environment determines attribution,
 opt-out, and ledger path. Direct providers start with the supplied environment.

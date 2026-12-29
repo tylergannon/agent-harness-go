@@ -61,7 +61,8 @@ answers, and provider events.
 **Never put secrets in command-line arguments.** With Axolotl logging enabled,
 argument prompts and rejected input are written to the shared local ledger.
 Set `AXOLOTL_LOG=0` to skip recording and its file lock for the Go CLI.
-Axolotl v0.1.0 waits for the lock before dispatch and after the command returns.
+Axolotl retries the ledger lock for up to 50 ms per write. Contention can skip
+an invocation or leave an attempt without a result.
 For nested commands, the effective tool environment determines attribution,
 opt-out, and state location. Codex can filter these variables, and shared
 app-server starts from the daemon's environment. A sandbox can prevent a nested
